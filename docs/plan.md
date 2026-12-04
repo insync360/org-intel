@@ -1,0 +1,59 @@
+# Build plan
+
+One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` written, boxes ticked and a commit.
+**OWNER WRITES** = Claude Code creates the file with TODOs and failing tests only; the owner implements it.
+
+## M0 — Skeleton
+- [ ] Folder layout: `src/org_intel/{config,ingestion,query,clients,stores,api}`, `tests/`, `data/` (gitignored)
+- [ ] `docker-compose.yml`: Milvus standalone (2.5+, for built-in BM25), Postgres, Neo4j Community, with health checks
+- [ ] Settings class (pydantic-settings) reading `.env`; config loader for `config/client.yaml`
+- [ ] FastAPI app with `/health` that checks all three databases
+- [ ] `Makefile` or scripts: `up`, `down`, `run`, `test`; fill in the Commands section of `CLAUDE.md`
+- Owner: install Docker Desktop + Python 3.12; copy `.env.example` → `.env`
+- Done when: `/health` reports all three databases OK and `pytest` passes
+
+## M1 — NVIDIA clients
+- [ ] Clients for LLM (chat), embedding (query vs document mode), reranker. Model names and URLs from settings
+- [ ] Disk cache for every response + retry with backoff on 429
+- [ ] Script `scripts/smoke_nvidia.py`: one call to each model, prints timing
+- [ ] Verify the exact model IDs and endpoints on each model's build.nvidia.com page
+- Owner: create the build.nvidia.com API key and paste it into `.env`
+- Done when: smoke script succeeds; second run is served from cache
+
+## M2 — Synthetic dataset + golden set
+- [ ] ~20 documents for one department (Quality): SOPs, QC reports with tables, supplier specs, contracts, as PDFs in `data/samples/`
+- [ ] Plant facts for every failure type: part codes (e.g. HX-4421), near-duplicate SOPs, 2 versions of some docs, contracts with/without clauses, facts spread across docs, a few multi-column PDFs
+- [ ] `eval/golden.yaml`: ~40 questions with answer, source docs, failure_type, answerable (10–15% unanswerable)
+- Owner: read 5 documents and 10 questions; check they look realistic
+- Done when: generator is re-runnable and the golden set references real files
+
+## M3 — Ingestion v1
+- [ ] **OWNER WRITES:** `Document`/`Chunk` dataclasses with full metadata; `Extractor` ABC + factory; `PdfExtractor` (pypdf)
+- [ ] Classifier (rules from `config/client.yaml`), chunkers (by heading, key-value, default)
+- [ ] Embed chunks → Milvus collection with dense + BM25 fields and metadata
+- [ ] `scripts/ingest.py data/samples/`; skips unchanged files (hash)
+- Done when: all samples ingested; re-running skips them; chunk counts printed per doc type
+
+## M4 — Query v1
+- [ ] `/ask` endpoint: exact-ID lookup → embed query → hybrid search (latest-only + access filters) → rerank → decline check → answer with citations
+- [ ] Threshold and top-N in config
+- Owner: ask 10 questions by hand, note what fails
+- Done when: answers cite sources; an unanswerable question gets "not found"
+
+## M5 — Evaluation
+- [ ] `scripts/evaluate.py`: Recall@5, MRR (with vs without reranker), answer correctness via LLM judge, scorecard per failure type, decline rates
+- [ ] Results saved to `eval/results/<date>.json` + a short markdown summary
+- Done when: one full run completes; owner can read the scorecard
+
+## M6 — Structured extraction + summaries
+- [ ] At ingestion: extracted fields + yes/no attributes → Postgres; one summary per document → Milvus
+- [ ] Route: numbers / negation / trend questions → text-to-SQL; theme questions → summaries
+- Done when: scorecard improves on `numbers`, `negation`, `global_summary`
+
+## M7 — Simple UI
+- [ ] Streamlit page: ask a question, see answer, citations and which route was used
+- Owner: record the first demo video
+- Done when: the full flow works end to end from the UI
+
+## Later (follows the learning weeks)
+Graph + entity resolution (Neo4j) · agent router + decomposition · NeMo Retriever extractor swap · Guardrails · scale ladder · Docker deploy to Oracle Cloud free VM · monitoring

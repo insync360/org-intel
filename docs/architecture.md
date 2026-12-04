@@ -1,0 +1,74 @@
+# Architecture
+
+Same flow in the demo and in production:
+**Documents → extract → classify → chunk + structure → store → route → retrieve → rerank → answer with citations (or decline)**
+
+Core principle: **move work from question time to ingestion time.** The more structure we extract when documents arrive (fields, yes/no attributes, versions, summaries), the less retrieval has to guess.
+
+## Layer 1 — Ingestion (when documents arrive)
+```
+Parse → Classify → Chunk → Metadata ─┬→ Summary ─→ Embed (chunks + summaries) → Milvus
+                                     ├→ Structured extraction (fields, yes/no) → Postgres
+                                     ├→ Tables → Postgres
+                                     └→ Entities → Neo4j
+```
+| # | Stage | Who | How |
+|---|---|---|---|
+| 1 | Parse | NVIDIA (later) | v1: our `PdfExtractor` (pypdf). Later: NeMo Retriever Library (layout, tables, charts, OCR) as a new extractor class |
+| 2 | Classify doc type | Us | Rules (folder, filename like `SOP-*`); one cheap LLM call if unsure → picks the profile |
+| 3 | Chunk | Us | Per-type chunkers: SOPs by heading, specs as key-value, default token splitter |
+| 4 | Metadata | Us | department, doc_type, date, version, is_latest, access_level, source, page on every chunk |
+| 5 | Structured extraction | Us + Nemotron | Key fields + yes/no attributes per document → Postgres |
+| 6 | Document summary | Nemotron | One summary per document, stored and embedded |
+| 7 | Tables → SQL | Us | Table rows → Postgres |
+| 8 | Entities → graph | Us + Nemotron | Schema-constrained extraction → merge duplicates → Neo4j (later) |
+| 9 | Embed | NVIDIA | `llama-nemotron-embed-1b-v2`, document mode |
+
+## Layer 2 — Storage
+| Store | Holds | Answers |
+|---|---|---|
+| Milvus | Chunks + summaries (dense vectors + BM25) | What a document says, themes |
+| Postgres | Tables, extracted fields, yes/no attributes, metadata | Totals, trends, negation, versions |
+| Neo4j | Entities + relations (supplies, used_in, supersedes…) | Multi-hop |
+| Files | Originals (+ page images later) | Citations |
+
+## Layer 3 — Query (when a user asks)
+| # | Stage | Who | How |
+|---|---|---|---|
+| 1 | Guardrails in | NVIDIA (later) | NeMo Guardrails |
+| 2 | Route | Us + Nemotron | vector / SQL / graph / summaries / exact lookup |
+| 3 | Decompose | Us + Nemotron | Split multi-hop questions (later) |
+| 4 | Exact lookup | Us | Part code / machine ID in the question → filter or SQL |
+| 5 | Embed query | NVIDIA | Same embedding model, query mode |
+| 6 | Hybrid retrieval | Us | Milvus dense + BM25, filters: latest version only, user's access level |
+| 7 | Rerank | NVIDIA | `llama-nemotron-rerank-1b-v2` → top N (N tested at 3/5/10) |
+| 8 | Decline check | Us | Top rerank score below threshold → "not found in the documents" |
+| 9 | Generate | NVIDIA | Nemotron LLM, strict "answer only from sources" prompt |
+| 10 | Citation check | Us | Every citation must support the answer |
+| 11 | Guardrails out | NVIDIA (later) | NeMo Guardrails |
+
+## Layer 4 — Evaluation
+- Golden set: questions tagged by failure type; 10–15% unanswerable
+- Retrieval: Recall@5, MRR (with vs without reranker)
+- Answers: faithfulness, correctness, citation accuracy (LLM judge)
+- Scorecard per failure type + correct-decline and false-decline rates
+
+Failure types: `doc_says`, `exact_id`, `numbers`, `multi_hop`, `global_summary`, `negation`, `version`, `visual`, `layout`, `unanswerable`
+
+## Layer 5 — Serving
+| | Demo | Production |
+|---|---|---|
+| API | FastAPI | Same, behind SSO |
+| Deploy | docker-compose (laptop → Oracle Cloud free VM) | Kubernetes, self-hosted NIMs |
+| Models | build.nvidia.com free API (dev only) | Client's GPUs / paid NIMs |
+
+## Per-client config (example)
+```yaml
+client: acme-manufacturing
+doc_types:
+  sop:       { match: "SOP-*",  chunker: by_heading, max_tokens: 800 }
+  spec:      { match: "*spec*", chunker: key_value,  keyword_boost: true }
+  qc_report: { match: "QC-*",   tables_to_sql: true, extract_fields: [defect_type, machine_id, date, count] }
+  contract:  { match: "CTR-*",  extract_attributes: [has_renewal_clause, has_warranty_clause] }
+metadata: [department, doc_type, date, version, is_latest, access_level]
+```
