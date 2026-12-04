@@ -5,8 +5,12 @@
 #   test      run unit tests (no databases needed)
 #   test-all  run all tests, including ones that need the databases (run 'up' first)
 #   install   create .venv and install the project
+#   smoke     one call per NVIDIA model (add --models to list catalog IDs)
 
-param([Parameter(Position = 0)][string]$Command = "help")
+param(
+    [Parameter(Position = 0)][string]$Command = "help",
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
+)
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -19,6 +23,7 @@ switch ($Command) {
     "run"      { & $Py -m uvicorn org_intel.api.app:app --reload --port 8000 }
     "test"     { & $Py -m pytest }
     "test-all" { & $Py -m pytest -m "integration or not integration" }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 7 }
+    "smoke"    { & $Py scripts\smoke_nvidia.py @Rest }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 8 }
 }
 exit $LASTEXITCODE

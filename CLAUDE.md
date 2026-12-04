@@ -36,3 +36,4 @@ All from the repo root in PowerShell (`./dev.ps1` with no argument lists them):
 - `./dev.ps1 run`: API on http://localhost:8000 (health check: `/health`)
 - `./dev.ps1 test`: unit tests (no databases needed)
 - `./dev.ps1 test-all`: unit + `integration` tests (needs `up` first)
+- `./dev.ps1 smoke`: one call per NVIDIA model with timing and cache status (`./dev.ps1 smoke --models` also lists catalog model IDs)

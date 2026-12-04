@@ -22,7 +22,7 @@ Parse → Classify → Chunk → Metadata ─┬→ Summary ─→ Embed (chunks
 | 6 | Document summary | Nemotron | One summary per document, stored and embedded |
 | 7 | Tables → SQL | Us | Table rows → Postgres |
 | 8 | Entities → graph | Us + Nemotron | Schema-constrained extraction → merge duplicates → Neo4j (later) |
-| 9 | Embed | NVIDIA | `llama-nemotron-embed-1b-v2`, document mode |
+| 9 | Embed | NVIDIA | `nemotron-3.5-embed-1b`, document (passage) mode |
 
 ## Layer 2 — Storage
 | Store | Holds | Answers |
@@ -41,7 +41,7 @@ Parse → Classify → Chunk → Metadata ─┬→ Summary ─→ Embed (chunks
 | 4 | Exact lookup | Us | Part code / machine ID in the question → filter or SQL |
 | 5 | Embed query | NVIDIA | Same embedding model, query mode |
 | 6 | Hybrid retrieval | Us | Milvus dense + BM25, filters: latest version only, user's access level |
-| 7 | Rerank | NVIDIA | `llama-nemotron-rerank-1b-v2` → top N (N tested at 3/5/10) |
+| 7 | Rerank | NVIDIA | `nemotron-3.5-rerank-8b` → top N (N tested at 3/5/10) |
 | 8 | Decline check | Us | Top rerank score below threshold → "not found in the documents" |
 | 9 | Generate | NVIDIA | Nemotron LLM, strict "answer only from sources" prompt |
 | 10 | Citation check | Us | Every citation must support the answer |

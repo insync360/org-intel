@@ -44,3 +44,31 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Load settings once and reuse them."""
     return Settings()
+
+
+class NvidiaSettings(BaseSettings):
+    """Model API settings. Kept separate so model scripts run without database passwords."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    nvidia_api_key: SecretStr  # required
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+
+    llm_model: str
+    llm_light_model: str
+    embed_model: str
+    rerank_model: str
+    rerank_url: str  # full reranking URL (not under nvidia_base_url)
+
+    embed_truncate: str = "END"  # NONE | START | END: what to do with over-long text
+    embed_batch_size: int = 50
+
+    cache_dir: Path = Path("data/cache")
+    nvidia_timeout_seconds: float = 60.0
+    nvidia_max_retries: int = 5
+    nvidia_backoff_seconds: float = 2.0  # first wait; doubles each retry
+
+
+@lru_cache
+def get_nvidia_settings() -> NvidiaSettings:
+    return NvidiaSettings()

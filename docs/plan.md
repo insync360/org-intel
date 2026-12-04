@@ -13,10 +13,10 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 - Done when: `/health` reports all three databases OK and `pytest` passes
 
 ## M1 — NVIDIA clients
-- [ ] Clients for LLM (chat), embedding (query vs document mode), reranker. Model names and URLs from settings
-- [ ] Disk cache for every response + retry with backoff on 429
-- [ ] Script `scripts/smoke_nvidia.py`: one call to each model, prints timing
-- [ ] Verify the exact model IDs and endpoints on each model's build.nvidia.com page
+- [x] Clients for LLM (chat), embedding (query vs document mode), reranker. Model names and URLs from settings
+- [x] Disk cache for every response + retry with backoff on 429
+- [x] Script `scripts/smoke_nvidia.py`: one call to each model, prints timing
+- [x] Verify the exact model IDs and endpoints on each model's build.nvidia.com page
 - Owner: create the build.nvidia.com API key and paste it into `.env`
 - Done when: smoke script succeeds; second run is served from cache
 
