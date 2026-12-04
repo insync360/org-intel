@@ -30,4 +30,9 @@ Read these before planning anything:
 - Milvus (dense + BM25 hybrid), Postgres, Neo4j, all in docker-compose
 
 ## Commands
-_(filled in at M0: how to start services, run the app, run tests)_
+All from the repo root in PowerShell (`./dev.ps1` with no argument lists them):
+- `./dev.ps1 install`: create `.venv` and install the project (`pip install -e .[dev]`)
+- `./dev.ps1 up` / `./dev.ps1 down`: start/stop Milvus, Postgres and Neo4j (docker-compose; waits until healthy)
+- `./dev.ps1 run`: API on http://localhost:8000 (health check: `/health`)
+- `./dev.ps1 test`: unit tests (no databases needed)
+- `./dev.ps1 test-all`: unit + `integration` tests (needs `up` first)

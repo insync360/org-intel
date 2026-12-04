@@ -1,0 +1,24 @@
+# Shortcuts for org-intel.  Usage:  ./dev.ps1 <command>
+#   up        start the databases and wait until they are healthy
+#   down      stop the databases (data is kept in Docker volumes)
+#   run       start the API on http://localhost:8000  (Ctrl+C to stop)
+#   test      run unit tests (no databases needed)
+#   test-all  run all tests, including ones that need the databases (run 'up' first)
+#   install   create .venv and install the project
+
+param([Parameter(Position = 0)][string]$Command = "help")
+
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+$Py = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+
+switch ($Command) {
+    "install"  { python -m venv .venv; & $Py -m pip install --upgrade pip; & $Py -m pip install -e ".[dev]" }
+    "up"       { docker compose up -d --wait }
+    "down"     { docker compose down }
+    "run"      { & $Py -m uvicorn org_intel.api.app:app --reload --port 8000 }
+    "test"     { & $Py -m pytest }
+    "test-all" { & $Py -m pytest -m "integration or not integration" }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 7 }
+}
+exit $LASTEXITCODE

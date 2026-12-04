@@ -4,11 +4,11 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 **OWNER WRITES** = Claude Code creates the file with TODOs and failing tests only; the owner implements it.
 
 ## M0 — Skeleton
-- [ ] Folder layout: `src/org_intel/{config,ingestion,query,clients,stores,api}`, `tests/`, `data/` (gitignored)
-- [ ] `docker-compose.yml`: Milvus standalone (2.5+, for built-in BM25), Postgres, Neo4j Community, with health checks
-- [ ] Settings class (pydantic-settings) reading `.env`; config loader for `config/client.yaml`
-- [ ] FastAPI app with `/health` that checks all three databases
-- [ ] `Makefile` or scripts: `up`, `down`, `run`, `test`; fill in the Commands section of `CLAUDE.md`
+- [x] Folder layout: `src/org_intel/{config,ingestion,query,clients,stores,api}`, `tests/`, `data/` (gitignored)
+- [x] `docker-compose.yml`: Milvus standalone (2.5+, for built-in BM25), Postgres, Neo4j Community, with health checks
+- [x] Settings class (pydantic-settings) reading `.env`; config loader for `config/client.yaml`
+- [x] FastAPI app with `/health` that checks all three databases
+- [x] `Makefile` or scripts: `up`, `down`, `run`, `test`; fill in the Commands section of `CLAUDE.md`
 - Owner: install Docker Desktop + Python 3.12; copy `.env.example` → `.env`
 - Done when: `/health` reports all three databases OK and `pytest` passes
 
