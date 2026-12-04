@@ -16,10 +16,11 @@ dependencies = [
     "pymilvus>=2.5,<3",
     "psycopg[binary]>=3.2",
     "neo4j>=5.20",
+    "pypdf>=5.0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "reportlab>=4.2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

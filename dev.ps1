@@ -6,6 +6,7 @@
 #   test-all  run all tests, including ones that need the databases (run 'up' first)
 #   install   create .venv and install the project
 #   smoke     one call per NVIDIA model (add --models to list catalog IDs)
+#   samples   regenerate the synthetic PDFs (data/samples) and eval/golden.yaml
 
 param(
     [Parameter(Position = 0)][string]$Command = "help",
@@ -24,6 +25,7 @@ switch ($Command) {
     "test"     { & $Py -m pytest }
     "test-all" { & $Py -m pytest -m "integration or not integration" }
     "smoke"    { & $Py scripts\smoke_nvidia.py @Rest }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 8 }
+    "samples"  { & $Py scripts\generate_samples.py @Rest }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 9 }
 }
 exit $LASTEXITCODE

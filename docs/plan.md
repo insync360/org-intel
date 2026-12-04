@@ -21,9 +21,9 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 - Done when: smoke script succeeds; second run is served from cache
 
 ## M2 — Synthetic dataset + golden set
-- [ ] ~20 documents for one department (Quality): SOPs, QC reports with tables, supplier specs, contracts, as PDFs in `data/samples/`
-- [ ] Plant facts for every failure type: part codes (e.g. HX-4421), near-duplicate SOPs, 2 versions of some docs, contracts with/without clauses, facts spread across docs, a few multi-column PDFs
-- [ ] `eval/golden.yaml`: ~40 questions with answer, source docs, failure_type, answerable (10–15% unanswerable)
+- [x] ~20 documents for one department (Quality): SOPs, QC reports with tables, supplier specs, contracts, as PDFs in `data/samples/`
+- [x] Plant facts for every failure type: part codes (e.g. HX-4421), near-duplicate SOPs, 2 versions of some docs, contracts with/without clauses, facts spread across docs, a few multi-column PDFs
+- [x] `eval/golden.yaml`: ~40 questions with answer, source docs, failure_type, answerable (10–15% unanswerable)
 - Owner: read 5 documents and 10 questions; check they look realistic
 - Done when: generator is re-runnable and the golden set references real files
 
