@@ -25,10 +25,12 @@ def generate(out_dir: Path, golden_path: Path) -> list[DocSpec]:
         render_pdf(spec, out_dir / spec.filename)
 
     manifest = {"documents": [s.manifest_entry() for s in specs]}
-    (out_dir / "manifest.yaml").write_text(_dump(manifest), encoding="utf-8")
+    # newline="\n": LF on every OS, so regenerating on Windows doesn't change committed files
+    (out_dir / "manifest.yaml").write_text(_dump(manifest), encoding="utf-8", newline="\n")
 
     golden_path.parent.mkdir(parents=True, exist_ok=True)
-    golden_path.write_text(GOLDEN_HEADER + _dump({"questions": golden_set()}), encoding="utf-8")
+    golden_text = GOLDEN_HEADER + _dump({"questions": golden_set()})
+    golden_path.write_text(golden_text, encoding="utf-8", newline="\n")
     return specs
 
 

@@ -1,0 +1,8 @@
+# Text files are stored and checked out with LF line endings on every OS,
+# so editing or regenerating files on Windows doesn't show every line as changed.
+* text=auto eol=lf
+
+# Binary files: never touch their bytes
+*.pdf binary
+*.png binary
+*.jpg binary
