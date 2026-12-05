@@ -9,4 +9,4 @@ Organisation-wide knowledge base demo for manufacturing: plain-language question
 ## Start
 1. Install Docker Desktop and Python 3.12.
 2. `cp .env.example .env` and fill in your NVIDIA API key.
-3. Open Claude Code in this folder and say: "Read CLAUDE.md and docs/plan.md. Plan M0."
+3. Open Claude Code in this folder and say: "Read docs/HANDOFF.md." (it says where the build stands)
