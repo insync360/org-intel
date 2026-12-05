@@ -36,8 +36,8 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 - Done when: all samples ingested; re-running skips them; chunk counts printed per doc type
 
 ## M4 — Query v1
-- [ ] `/ask` endpoint: exact-ID lookup → embed query → hybrid search (latest-only + access filters) → rerank → decline check → answer with citations
-- [ ] Threshold and top-N in config
+- [x] `/ask` endpoint: exact-ID lookup → embed query → hybrid search (latest-only + access filters) → rerank → decline check → answer with citations
+- [x] Threshold and top-N in config (threshold calibrated on the golden set: -2.9; see `docs/explain/M4.md`)
 - Owner: ask 10 questions by hand, note what fails
 - Done when: answers cite sources; an unanswerable question gets "not found"
 

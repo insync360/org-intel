@@ -33,5 +33,17 @@ ingestion:
 retrieval:
   top_k: 20          # candidates from hybrid search
   top_n: 5           # sent to the LLM after reranking (test 3 / 5 / 10)
-  decline_threshold: 0.0   # tuned in M5
+  decline_threshold: -2.9  # best rerank score (logit) below this = "not found". Calibrated in M4 (docs/explain/M4.md), tuned in M5
   latest_only: true
+  rrf_k: 60          # merging dense + BM25 rankings: higher = flatter (60 is the usual default)
+  # Part, machine and document codes (HX-4421, CNC-07, SOP-QA-001). Found codes get an exact-match search,
+  # and a code that appears in no document means "not found".
+  id_patterns:
+    - '\b[A-Z]{2,6}(?:-[A-Z]{2,4})?-\d{2,4}[A-Z]?\b'
+  access_levels: [public, internal, confidential]   # low -> high: a user sees their level and below
+  default_access_level: internal
+
+answer:
+  temperature: 0
+  max_tokens: 2048       # includes the model's hidden reasoning tokens, so keep headroom
+  max_chunk_chars: 2000  # each source is cut to this length in the prompt

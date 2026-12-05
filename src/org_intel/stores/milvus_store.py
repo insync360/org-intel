@@ -28,6 +28,8 @@ _METADATA_FIELDS: dict[str, int] = {  # name -> max length; all VARCHAR
     "access_level": 64,
 }
 _ROW_FIELDS = ["id", "text", "dense", *_METADATA_FIELDS, "is_latest", "page", "chunk_index"]
+# What a search returns per chunk: everything except the vectors
+CHUNK_FIELDS = ["id", "text", *_METADATA_FIELDS, "is_latest", "page", "chunk_index"]
 
 
 class ChunkStore(Protocol):
@@ -38,6 +40,11 @@ class ChunkStore(Protocol):
     def revisions(self, doc_no: str) -> list[dict[str, str]]: ...
 
     def set_latest(self, doc_no: str, latest_source: str) -> int: ...
+
+
+def _like_escape(value: str) -> str:
+    """In a `like` pattern, % and _ are wildcards: escape them so they match themselves."""
+    return value.replace("%", r"\%").replace("_", r"\_")
 
 
 def _quote(value: str) -> str:
@@ -168,9 +175,37 @@ class MilvusChunkStore:
     def _search(self, data: list[Any], field: str, limit: int, filter_expr: str) -> list[dict[str, Any]]:
         hits = self._client.search(
             self.collection, data=data, anns_field=field, limit=limit, filter=filter_expr,
-            output_fields=["text", "source", "page", "doc_no", "is_latest"], **_STRONG,
+            output_fields=CHUNK_FIELDS, **_STRONG,
         )[0]
         return [{"score": h["distance"], **h["entity"]} for h in hits]
+
+    # --- query time (M4) ------------------------------------------------------------
+
+    def hybrid_search(
+        self, vector: list[float], text: str, limit: int, filter_expr: str, rrf_k: int
+    ) -> list[dict[str, Any]]:
+        """Meaning search + BM25 keyword search in one call, merged by rank (RRF). Best first."""
+        from pymilvus import AnnSearchRequest, RRFRanker
+
+        requests = [
+            AnnSearchRequest([vector], "dense", {"metric_type": "COSINE"}, limit, expr=filter_expr or None),
+            AnnSearchRequest([text], "sparse", {"metric_type": "BM25"}, limit, expr=filter_expr or None),
+        ]
+        hits = self._client.hybrid_search(
+            self.collection, requests, RRFRanker(rrf_k), limit=limit, output_fields=CHUNK_FIELDS, **_STRONG
+        )[0]
+        return [{"score": h["distance"], **h["entity"]} for h in hits]
+
+    def chunks_containing(self, code: str, limit: int, filter_expr: str = "") -> list[dict[str, Any]]:
+        """Chunks whose text contains `code` literally (e.g. "HX-4421", never "HX-4412")."""
+        expr = f"text like {_quote('%' + _like_escape(code) + '%')}"
+        if filter_expr:
+            expr = f"({expr}) and ({filter_expr})"
+        return self.query(expr, CHUNK_FIELDS, limit=limit)
+
+    def id_exists(self, code: str) -> bool:
+        """Does `code` appear in any stored chunk (any revision, any access level)?"""
+        return bool(self.chunks_containing(code, limit=1))
 
     def close(self) -> None:
         self._client.close()

@@ -6,7 +6,7 @@ Unknown keys are rejected, so a typo in the YAML fails at startup with a clear m
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Strict(BaseModel):
@@ -38,6 +38,22 @@ class RetrievalConfig(_Strict):
     top_n: int = Field(gt=0)
     decline_threshold: float
     latest_only: bool = True
+    rrf_k: int = Field(gt=0)
+    id_patterns: list[str] = Field(default_factory=list)
+    access_levels: list[str]  # low -> high
+    default_access_level: str
+
+    @model_validator(mode="after")
+    def _default_level_is_known(self) -> "RetrievalConfig":
+        if self.default_access_level not in self.access_levels:
+            raise ValueError(f"default_access_level '{self.default_access_level}' is not in access_levels")
+        return self
+
+
+class AnswerConfig(_Strict):
+    temperature: float = Field(ge=0)
+    max_tokens: int = Field(gt=0)
+    max_chunk_chars: int = Field(gt=0)
 
 
 class ClientConfig(_Strict):
@@ -47,6 +63,7 @@ class ClientConfig(_Strict):
     metadata: list[str]
     ingestion: IngestionConfig
     retrieval: RetrievalConfig
+    answer: AnswerConfig
 
 
 class ClientConfigError(ValueError):

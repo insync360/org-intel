@@ -35,10 +35,10 @@ class HashEmbedder:
         return vec
 
 
-def _pdf(path: Path, doc_no: str, rev: str, date: str, body: list[str]) -> None:
+def _pdf(path: Path, doc_no: str, rev: str, date: str, body: list[str], classification: str = "Internal") -> None:
     c = canvas.Canvas(str(path), pagesize=A4, invariant=1)
     c.setTitle(f"Specification {doc_no}")
-    lines = [f"Doc No: {doc_no}   Rev: {rev}   Effective: {date}   Classification: Internal", *body]
+    lines = [f"Doc No: {doc_no}   Rev: {rev}   Effective: {date}   Classification: {classification}", *body]
     for i, line in enumerate(lines):
         c.drawString(72, 780 - 16 * i, line)
     c.save()

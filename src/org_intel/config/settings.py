@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     neo4j_user: str = "neo4j"
     neo4j_password: SecretStr  # required: no default
 
+    # Key that callers of POST /ask must send in the X-API-Key header. Unset = /ask refuses every call.
+    api_key: SecretStr | None = None
+
     # How long a health check waits before calling a database "down"
     health_timeout_seconds: float = 3.0
 

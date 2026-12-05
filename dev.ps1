@@ -8,6 +8,7 @@
 #   smoke     one call per NVIDIA model (add --models to list catalog IDs)
 #   samples   regenerate the synthetic PDFs (data/samples) and eval/golden.yaml
 #   ingest    ingest data/samples into Milvus (or: ./dev.ps1 ingest <folder> [--rebuild])
+#   ask       ask a question: ./dev.ps1 ask "What is the torque for HX-4421?" [--access confidential]
 
 param(
     [Parameter(Position = 0)][string]$Command = "help",
@@ -28,6 +29,7 @@ switch ($Command) {
     "smoke"    { & $Py scripts\smoke_nvidia.py @Rest }
     "samples"  { & $Py scripts\generate_samples.py @Rest }
     "ingest"   { $a = @($Rest | Where-Object { $_ }); if (-not $a -or $a[0].StartsWith("--")) { $a = @("data\samples") + $a }; & $Py scripts\ingest.py @a }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 10 }
+    "ask"      { & $Py scripts\ask.py @Rest }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 11 }
 }
 exit $LASTEXITCODE
