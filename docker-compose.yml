@@ -2,7 +2,9 @@
 # Passwords come from .env (Docker Compose reads it automatically). Nothing secret lives here.
 
 services:
-  # --- Milvus = 3 containers: etcd (bookkeeping), MinIO (file storage), Milvus itself ---
+  # --- Milvus = 2 containers: etcd (bookkeeping) and Milvus itself ---
+  # Milvus keeps its files on its own volume (storageType local) instead of in MinIO:
+  # MinIO stopped publishing free Docker images in 2025, and one machine doesn't need it.
   milvus-etcd:
     image: quay.io/coreos/etcd:${ETCD_VERSION:-v3.5.18}
     environment:
@@ -19,20 +21,6 @@ services:
       timeout: 5s
       retries: 5
 
-  milvus-minio:
-    image: minio/minio:${MINIO_VERSION:-RELEASE.2023-03-20T20-16-18Z}
-    environment:
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
-    command: minio server /minio_data
-    volumes:
-      - minio_data:/minio_data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   milvus:
     image: milvusdb/milvus:${MILVUS_VERSION:-v2.5.10}
     command: ["milvus", "run", "standalone"]
@@ -40,9 +28,7 @@ services:
       - seccomp:unconfined
     environment:
       ETCD_ENDPOINTS: milvus-etcd:2379
-      MINIO_ADDRESS: milvus-minio:9000
-      MINIO_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      COMMON_STORAGETYPE: local  # files go to the milvus_data volume below
     volumes:
       - milvus_data:/var/lib/milvus
     ports:
@@ -55,7 +41,6 @@ services:
       retries: 5
     depends_on:
       milvus-etcd: { condition: service_healthy }
-      milvus-minio: { condition: service_healthy }
 
   # --- Postgres: tables, extracted fields, yes/no attributes ---
   postgres:
@@ -93,7 +78,6 @@ services:
 
 volumes:
   etcd_data:
-  minio_data:
   milvus_data:
   postgres_data:
   neo4j_data:
