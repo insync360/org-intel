@@ -9,7 +9,7 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M0 Skeleton | Done. Verified on Docker Desktop: all three databases healthy, integration tests pass. MinIO removed (see below) |
 | M1 NVIDIA clients | Done. Verified 5/5 models working + second run served from cache |
 | M2 Synthetic dataset | Done. 22 PDFs + `eval/golden.yaml` (40 questions). Owner review of 5 docs / 10 questions pending |
-| M3 Ingestion v1 | Built: 22 samples → 92 chunks, latest flags and re-run skipping verified on real Milvus (stand-in embedder). **Pending:** owner adds `NVIDIA_API_KEY` to `.env` and runs `./dev.ps1 ingest` twice |
+| M3 Ingestion v1 | Done. 22 samples → 92 chunks with NVIDIA embeddings (2048 dims) in 56 s; re-run skips all 22 with 0 API calls; only SOP-QA-001 Rev 1 and SPEC-HX-4421 Rev A are not latest |
 | M4 Query v1 | **Next** |
 
 ## Decisions made so far (and why)
@@ -29,9 +29,7 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 - **Claude Code permissions:** `.claude/settings.json` blocks reading `.env` but allows `.env.example`.
 
 ## Owner to-do
-1. Paste the NVIDIA key into `.env` (`NVIDIA_API_KEY=`), then `./dev.ps1 smoke`.
-2. `./dev.ps1 ingest` twice (2nd run: all skipped). See `docs/explain/M3.md`, "What to test by hand".
-3. Review M2 output (see `docs/explain/M2.md`, "Your task").
+1. Review M2 output (see `docs/explain/M2.md`, "Your task").
 
 ## Setting up a new laptop
 ```powershell
