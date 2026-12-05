@@ -1,5 +1,8 @@
 # M3, Round 1: your part (OWNER WRITES)
 
+> **Status:** done. At the owner's request Claude wrote `models.py` and `extractors.py` (commit `5168ce6`);
+> all 19 tests pass. This page stays as the explanation of those two files. The full milestone is in `M3.md`.
+
 ## What you're building, in plain language
 Before we can search documents, we need to **read** them. You're writing the first step of ingestion:
 take a PDF file and turn it into a Python object (`Document`) holding the text of each page, the file's
@@ -46,8 +49,7 @@ Suggested order: `models.py` first (the extractor tests need it), then `extracto
 .venv\Scripts\python -m pytest tests/test_models.py -v      # just one file, with names
 .venv\Scripts\python -m pytest tests/test_extractors.py -v
 ```
-Right now 18 tests fail (the one that passes only checks that `PdfExtractor` is a subclass of `Extractor`).
-You're done when **all** tests pass.
+All 19 tests pass.
 
 ## Check by hand afterwards
 ```powershell
@@ -56,5 +58,7 @@ You're done when **all** tests pass.
 You should see the title, a hash and the header line `Doc No: SPEC-HX-4421   Rev: B ...`. In Round 2 I read
 the metadata from that line.
 
-## When you're done
-Tell Claude Code: "Round 1 is green, start M3 Round 2."
+## Check your understanding
+1. Why must `doc_no: str = ""` come *after* `title: str` in `Document`?
+2. What does `Extractor(ABC)` with an `@abstractmethod` stop you from doing, and why is that useful here?
+3. `get_extractor("REPORT.PDF")`: which steps pick `PdfExtractor`?

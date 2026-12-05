@@ -28,10 +28,11 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 - Done when: generator is re-runnable and the golden set references real files
 
 ## M3 — Ingestion v1
-- [ ] **OWNER WRITES:** `Document`/`Chunk` dataclasses with full metadata; `Extractor` ABC + factory; `PdfExtractor` (pypdf)
-- [ ] Classifier (rules from `config/client.yaml`), chunkers (by heading, key-value, default)
-- [ ] Embed chunks → Milvus collection with dense + BM25 fields and metadata
-- [ ] `scripts/ingest.py data/samples/`; skips unchanged files (hash)
+- [x] **OWNER WRITES:** `Document`/`Chunk` dataclasses with full metadata; `Extractor` ABC + factory; `PdfExtractor` (pypdf). *Written by Claude at the owner's request*
+- [x] Classifier (rules from `config/client.yaml`), chunkers (by heading, key-value, default)
+- [x] Embed chunks → Milvus collection with dense + BM25 fields and metadata
+- [x] `scripts/ingest.py data/samples/`; skips unchanged files (hash)
+- Owner: put the NVIDIA key in `.env`, run `./dev.ps1 ingest` twice (2nd run: all skipped)
 - Done when: all samples ingested; re-running skips them; chunk counts printed per doc type
 
 ## M4 — Query v1

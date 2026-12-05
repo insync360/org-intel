@@ -21,6 +21,16 @@ class DocTypeConfig(_Strict):
     tables_to_sql: bool = False
     extract_fields: list[str] = Field(default_factory=list)
     extract_attributes: list[str] = Field(default_factory=list)
+    department: str | None = None  # overrides department_default for this doc type
+
+
+class IngestionConfig(_Strict):
+    header_fields: dict[str, str]  # metadata field -> regex; group 1 is the value
+    drop_lines: list[str] = Field(default_factory=list)  # regexes for header/footer lines
+    heading_pattern: str  # regex for a line that starts a new section
+    default_max_tokens: int = Field(gt=0)
+    overlap_tokens: int = Field(ge=0)
+    max_row_words: int = Field(gt=0)
 
 
 class RetrievalConfig(_Strict):
@@ -35,6 +45,7 @@ class ClientConfig(_Strict):
     department_default: str
     doc_types: dict[str, DocTypeConfig]
     metadata: list[str]
+    ingestion: IngestionConfig
     retrieval: RetrievalConfig
 
 

@@ -149,3 +149,8 @@ def test_rerank_sorted_best_first(settings, server) -> None:
 def test_cache_key_ignores_dict_order() -> None:
     assert cache_key("u", {"a": 1, "b": 2}) == cache_key("u", {"b": 2, "a": 1})
     assert cache_key("u", {"a": 1}) != cache_key("u2", {"a": 1})
+
+
+def test_blank_api_key_gives_clear_error(settings: NvidiaSettings) -> None:
+    with pytest.raises(ValueError, match="NVIDIA_API_KEY is empty"):
+        NvidiaSettings(**{**settings.model_dump(), "nvidia_api_key": "  "}, _env_file=None)

@@ -7,7 +7,7 @@ Passwords are `SecretStr`, so printing or logging the settings shows '**********
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,7 @@ class Settings(BaseSettings):
 
     # Milvus (vector + BM25 search)
     milvus_uri: str = "http://localhost:19530"
+    milvus_collection: str = "org_chunks"  # where ingestion stores chunks
 
     # Postgres (tables, extracted fields)
     postgres_host: str = "localhost"
@@ -67,6 +68,13 @@ class NvidiaSettings(BaseSettings):
     nvidia_timeout_seconds: float = 60.0
     nvidia_max_retries: int = 5
     nvidia_backoff_seconds: float = 2.0  # first wait; doubles each retry
+
+    @field_validator("nvidia_api_key")
+    @classmethod
+    def _key_not_blank(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("NVIDIA_API_KEY is empty in .env: paste your build.nvidia.com key there")
+        return value
 
 
 @lru_cache

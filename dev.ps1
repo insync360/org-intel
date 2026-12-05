@@ -7,6 +7,7 @@
 #   install   create .venv and install the project
 #   smoke     one call per NVIDIA model (add --models to list catalog IDs)
 #   samples   regenerate the synthetic PDFs (data/samples) and eval/golden.yaml
+#   ingest    ingest data/samples into Milvus (or: ./dev.ps1 ingest <folder> [--rebuild])
 
 param(
     [Parameter(Position = 0)][string]$Command = "help",
@@ -26,6 +27,7 @@ switch ($Command) {
     "test-all" { & $Py -m pytest -m "integration or not integration" }
     "smoke"    { & $Py scripts\smoke_nvidia.py @Rest }
     "samples"  { & $Py scripts\generate_samples.py @Rest }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 9 }
+    "ingest"   { $a = @($Rest | Where-Object { $_ }); if (-not $a -or $a[0].StartsWith("--")) { $a = @("data\samples") + $a }; & $Py scripts\ingest.py @a }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 10 }
 }
 exit $LASTEXITCODE
