@@ -47,3 +47,11 @@ answer:
   temperature: 0
   max_tokens: 2048       # includes the model's hidden reasoning tokens, so keep headroom
   max_chunk_chars: 2000  # each source is cut to this length in the prompt
+
+evaluation:
+  golden_path: eval/golden.yaml
+  results_dir: eval/results     # scorecards are committed, so the history lives in git
+  k: 5                          # Recall@k
+  access_level: confidential    # golden questions assume every document can be found
+  judge_model: llm              # llm | llm_light: which model grades the answers
+  judge_max_tokens: 2048        # includes the judge's hidden reasoning

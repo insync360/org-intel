@@ -1,0 +1,99 @@
+"""Write a run's results: full JSON (every row) and a readable markdown scorecard."""
+
+import json
+from dataclasses import asdict
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from org_intel.evaluation.runner import Row
+
+
+def next_result_stem(results_dir: Path, day: date) -> Path:
+    """eval/results/2026-12-06, then 2026-12-06-2, -3 …: old results are never overwritten."""
+    base = results_dir / day.isoformat()
+    if not base.with_suffix(".json").exists():
+        return base
+    n = 2
+    while (results_dir / f"{day.isoformat()}-{n}.json").exists():
+        n += 1
+    return results_dir / f"{day.isoformat()}-{n}"
+
+
+def _num(value: float | None, digits: int = 2) -> str:
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
+def _frac(part: int, whole: int) -> str:
+    return "-" if whole == 0 else f"{part}/{whole}"
+
+
+def accuracy_line(o: dict[str, Any], judged: bool) -> str:
+    if not judged:
+        return "| Answer accuracy (judge: correct) | n/a: judge off (`--no-judge`) |"
+    return (f"| Answer accuracy (judge: correct) | **{_frac(o['correct'], o['answerable'])}** "
+            f"(partial {o['partial']}, wrong {o['wrong']}, judge errors {o['judge_errors']}) |")
+
+
+def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str, Any]) -> str:
+    o = summary["overall"]
+    k = meta.get("k", 5)
+    lines = [
+        f"# Evaluation {meta.get('run', '')}",
+        "",
+        f"{o['n']} questions ({o['answerable']} answerable, {o['unanswerable']} unanswerable).  "
+        f"Access level `{meta.get('access_level')}`.  Judge: `{meta.get('judge_model') or 'off'}`.  "
+        f"Git `{meta.get('git_commit', '?')}`.",
+        "",
+        "## Headline",
+        "",
+        "| measure | value |",
+        "|---|---|",
+        accuracy_line(o, judged=bool(meta.get("judge_model"))),
+        f"| Recall@{k} | {_num(o['recall_at_k'])} |",
+        f"| MRR without → with reranker | {_num(o['mrr_hybrid'])} → {_num(o['mrr_rerank'])} |",
+        f"| Key facts present | {_num(o['key_facts'])} |",
+        f"| Citation points to a right document | {_frac(o['citation_hits'], o['answered'])} |",
+        f"| Correct declines (unanswerable said \"not found\") | {_frac(o['correct_declines'], o['unanswerable'])} |",
+        f"| False declines (answerable said \"not found\") | {_frac(o['false_declines'], o['answerable'])} |",
+        "",
+        "## Scorecard per failure type",
+        "",
+        f"| failure type | n | recall@{k} | MRR hybrid | MRR rerank | correct | partial | wrong "
+        "| key facts | cites ok | false declines | correct declines |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name, s in summary["by_type"].items():
+        lines.append(
+            f"| {name} | {s['n']} | {_num(s['recall_at_k'])} | {_num(s['mrr_hybrid'])} | {_num(s['mrr_rerank'])} "
+            f"| {_frac(s['correct'], s['answerable'])} | {s['partial']} | {s['wrong']} | {_num(s['key_facts'])} "
+            f"| {_frac(s['citation_hits'], s['answered'])} | {_frac(s['false_declines'], s['answerable'])} "
+            f"| {_frac(s['correct_declines'], s['unanswerable'])} |"
+        )
+    problems = [r for r in rows if r.outcome not in ("correct", "correct_decline", "not_judged")]
+    lines += ["", f"## Not right ({len(problems)}): the to-do list", ""]
+    if not problems:
+        lines.append("Everything correct.")
+    for r in problems:
+        answer = " ".join(r.answer.split())
+        lines += [
+            f"- **{r.id}** `{r.failure_type}` **{r.outcome}**: {r.question}",
+            f"  - expected: {r.reference}",
+            f"  - got: {answer[:300]}{'…' if len(answer) > 300 else ''}",
+        ]
+        if r.reason:
+            lines.append(f"  - why: {r.reason}")
+    return "\n".join(lines) + "\n"
+
+
+def write_results(
+    results_dir: Path, rows: list[Row], summary: dict[str, Any], meta: dict[str, Any], day: date | None = None
+) -> tuple[Path, Path]:
+    results_dir.mkdir(parents=True, exist_ok=True)
+    stem = next_result_stem(results_dir, day or date.today())
+    meta = {**meta, "run": stem.name}
+    json_path, md_path = stem.with_suffix(".json"), stem.with_suffix(".md")
+    payload = {"meta": meta, "summary": summary, "rows": [{**asdict(r), "outcome": r.outcome} for r in rows]}
+    json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    md_path.write_text(scorecard_markdown(summary, rows, meta), encoding="utf-8", newline="\n")
+    return json_path, md_path

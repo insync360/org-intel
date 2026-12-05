@@ -42,8 +42,9 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 - Done when: answers cite sources; an unanswerable question gets "not found"
 
 ## M5 — Evaluation
-- [ ] `scripts/evaluate.py`: Recall@5, MRR (with vs without reranker), answer correctness via LLM judge, scorecard per failure type, decline rates
-- [ ] Results saved to `eval/results/<date>.json` + a short markdown summary
+- [x] `scripts/evaluate.py`: Recall@5, MRR (with vs without reranker), answer correctness via LLM judge, scorecard per failure type, decline rates
+- [x] Results saved to `eval/results/<date>.json` + a short markdown summary
+- First run 2026-12-06: 25/35 correct, 6 partial, 0 wrong, 4 false declines, 5/5 correct declines, Recall@5 0.97
 - Done when: one full run completes; owner can read the scorecard
 
 ## M6 — Structured extraction + summaries

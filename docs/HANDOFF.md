@@ -3,7 +3,7 @@
 Read this first when continuing on a new machine or in a new Claude Code session.
 Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 
-## Status (2026-12-05)
+## Status (2026-12-06)
 | Milestone | State |
 |---|---|
 | M0 Skeleton | Done. Verified on Docker Desktop: all three databases healthy, integration tests pass. MinIO removed (see below) |
@@ -11,7 +11,8 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M2 Synthetic dataset | Done. 22 PDFs + `eval/golden.yaml` (40 questions). Owner review of 5 docs / 10 questions pending |
 | M3 Ingestion v1 | Done. 22 samples → 92 chunks with NVIDIA embeddings (2048 dims) in 56 s; re-run skips all 22 with 0 API calls; only SOP-QA-001 Rev 1 and SPEC-HX-4421 Rev A are not latest |
 | M4 Query v1 | Done. `/ask` + `./dev.ps1 ask`: answers cite doc/revision/page; all 5 unanswerable golden questions declined; right source in top 5 for 35/35 answerable. Owner: ask 10 questions by hand |
-| M5 Evaluation | **Next** |
+| M5 Evaluation | Done. `./dev.ps1 eval` → `eval/results/<date>.md`. Baseline 2026-12-06: 25/35 correct, 0 wrong, 4 false declines (visual ×2, negation, multi-hop), 5/5 correct declines |
+| M6 Structured extraction + summaries | **Next.** Goal: better scores on numbers, negation, global_summary (compare with the M5 baseline) |
 
 ## Decisions made so far (and why)
 - **Shortcuts:** `dev.ps1` (PowerShell), not a Makefile: the owner is on Windows.
@@ -30,12 +31,14 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 - **Decline:** three layers: unknown code (no calls), rerank score < `decline_threshold` (-2.9, reranker logits), LLM says NOT_FOUND. Answers without a valid citation are declined.
 - **Nemotron 3.5 reasoning:** hidden reasoning comes back in `reasoning_content` and counts toward `max_tokens`, so `answer.max_tokens` is 2048.
 - **Access level** is a request field in the demo; production must take it from SSO.
+- **Evaluation:** judged by the same LLM (`evaluation.judge_model`); answers + judge at temperature 0 and cached, so re-runs are identical. Commit each new scorecard with the change it measures.
 - **Claude Code permissions:** `.claude/settings.json` blocks reading `.env` but allows `.env.example`.
 
 ## Owner to-do
 1. Set `API_KEY` in `.env` to a long random string (used by `POST /ask`).
 2. Ask 10 questions by hand (`docs/explain/M4.md`, "Your task").
-3. Review M2 output (see `docs/explain/M2.md`, "Your task").
+3. Read the M5 scorecard; check 3 "Not right" items against the PDFs (`docs/explain/M5.md`).
+4. Review M2 output (see `docs/explain/M2.md`, "Your task").
 
 ## Setting up a new laptop
 ```powershell
@@ -46,4 +49,4 @@ copy .env.example .env      # then fill in the NVIDIA key and passwords
 ./dev.ps1 samples           # data/ is not in git: regenerate the PDFs
 ./dev.ps1 test
 ```
-Then open Claude Code in the folder and say: "Read docs/HANDOFF.md. Plan M5."
+Then open Claude Code in the folder and say: "Read docs/HANDOFF.md. Plan M6."

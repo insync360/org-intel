@@ -47,6 +47,19 @@ class Answer:
         return asdict(self)
 
 
+@dataclass
+class Found:
+    """What retrieval found for a question (before reranking)."""
+
+    codes: list[str]  # codes in the question
+    unknown: list[str]  # codes that appear in no document
+    candidates: list[Candidate]  # in retrieval order: hybrid hits first, then exact-code hits
+
+    @property
+    def only_unknown_codes(self) -> bool:
+        return bool(self.codes) and len(self.unknown) == len(self.codes)
+
+
 def _citation(n: int, c: Candidate, snippet_chars: int = 200) -> Citation:
     body = c.text.split("\n", 1)[-1]  # drop the context line the chunker added
     return Citation(n, c.source, c.doc_no, c.version, c.page, c.title, body[:snippet_chars])
@@ -64,13 +77,12 @@ class QueryPipeline:
         allowed_levels(level, self._config.retrieval.access_levels)  # unknown level: fail before any work
         debug: dict[str, Any] = {"access_level": level}
 
-        codes = find_ids(question, self._config.retrieval.id_patterns)
-        unknown = self._retriever.unknown_ids(codes)
-        debug.update(ids=codes, unknown_ids=unknown)
-        if codes and len(unknown) == len(codes):
+        found = self.find_candidates(question, level)
+        debug.update(ids=found.codes, unknown_ids=found.unknown)
+        if found.only_unknown_codes:
             return self._decline(question, UNKNOWN_ID, debug)
 
-        candidates = self._retriever.retrieve(question, [c for c in codes if c not in unknown], level)
+        candidates = found.candidates
         debug["candidates"] = len(candidates)
         if not candidates:
             return self._decline(question, NO_CANDIDATES, debug)
@@ -93,14 +105,29 @@ class QueryPipeline:
         citations = [_citation(n, top[n - 1]) for n in parsed.cited]
         return Answer(question, True, parsed.text, citations, debug=debug)
 
-    def rerank(self, question: str, candidates: list[Candidate]) -> list[Candidate]:
-        """Score every candidate against the question; return the best top_n, best first."""
+    def find_candidates(self, question: str, access_level: str) -> "Found":
+        """Steps 1–3: codes in the question, then retrieval (skipped when every code is unknown)."""
+        codes = find_ids(question, self._config.retrieval.id_patterns)
+        unknown = self._retriever.unknown_ids(codes)
+        if codes and len(unknown) == len(codes):
+            return Found(codes, unknown, [])
+        known = [c for c in codes if c not in unknown]
+        return Found(codes, unknown, self._retriever.retrieve(question, known, access_level))
+
+    def rerank_all(self, question: str, candidates: list[Candidate]) -> list[Candidate]:
+        """Score every candidate against the question; return all of them, best first."""
+        if not candidates:
+            return []
         limit = self._config.answer.max_chunk_chars
         results = self._reranker.rerank(question, [c.text[:limit] for c in candidates])
         for r in results:
             candidates[r.index].rerank_score = r.score
         ranked = sorted(results, key=lambda r: r.score, reverse=True)
-        return [candidates[r.index] for r in ranked[: self._config.retrieval.top_n]]
+        return [candidates[r.index] for r in ranked]
+
+    def rerank(self, question: str, candidates: list[Candidate]) -> list[Candidate]:
+        """The best top_n candidates, best first (what the LLM gets)."""
+        return self.rerank_all(question, candidates)[: self._config.retrieval.top_n]
 
     @staticmethod
     def _decline(question: str, reason: str, debug: dict[str, Any]) -> Answer:

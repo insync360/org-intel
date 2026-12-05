@@ -4,6 +4,7 @@ Unknown keys are rejected, so a typo in the YAML fails at startup with a clear m
 """
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -56,6 +57,15 @@ class AnswerConfig(_Strict):
     max_chunk_chars: int = Field(gt=0)
 
 
+class EvaluationConfig(_Strict):
+    golden_path: Path
+    results_dir: Path
+    k: int = Field(gt=0)
+    access_level: str
+    judge_model: Literal["llm", "llm_light"]
+    judge_max_tokens: int = Field(gt=0)
+
+
 class ClientConfig(_Strict):
     client: str
     department_default: str
@@ -64,6 +74,13 @@ class ClientConfig(_Strict):
     ingestion: IngestionConfig
     retrieval: RetrievalConfig
     answer: AnswerConfig
+    evaluation: EvaluationConfig
+
+    @model_validator(mode="after")
+    def _eval_level_is_known(self) -> "ClientConfig":
+        if self.evaluation.access_level not in self.retrieval.access_levels:
+            raise ValueError(f"evaluation.access_level '{self.evaluation.access_level}' is not in access_levels")
+        return self
 
 
 class ClientConfigError(ValueError):
