@@ -54,11 +54,19 @@ def parse_verdict(raw: str) -> Verdict:
 
 
 class LlmJudge:
-    def __init__(self, llm: ChatClient, max_tokens: int) -> None:
+    def __init__(self, llm: ChatClient, max_tokens: int, retry_max_tokens: int | None = None) -> None:
         self._llm = llm
         self._max_tokens = max_tokens
+        self._retry_max_tokens = retry_max_tokens  # one retry with this budget when the reply is unreadable
 
     def judge(self, question: str, reference: str, answer: str) -> Verdict:
         prompt = JUDGE_PROMPT.format(question=question, reference=reference, answer=answer)
-        raw = self._llm.chat([Message("user", prompt)], temperature=0, max_tokens=self._max_tokens)
+        verdict = self._ask(prompt, self._max_tokens)
+        if verdict.verdict == ERROR and self._retry_max_tokens:
+            # Usually the model ran out of tokens while reasoning (empty reply): try once with more room
+            verdict = self._ask(prompt, self._retry_max_tokens)
+        return verdict
+
+    def _ask(self, prompt: str, max_tokens: int) -> Verdict:
+        raw = self._llm.chat([Message("user", prompt)], temperature=0, max_tokens=max_tokens)
         return parse_verdict(raw)

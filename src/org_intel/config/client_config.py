@@ -123,6 +123,7 @@ class EvaluationConfig(_Strict):
     access_level: str
     judge_model: ModelName
     judge_max_tokens: int = Field(gt=0)
+    judge_retry_max_tokens: int | None = Field(default=None, gt=0)  # one retry when the judge's reply is unreadable
 
 
 class ClientConfig(_Strict):

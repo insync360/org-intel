@@ -61,7 +61,8 @@ def main() -> int:
             print(f"No golden questions match {args.ids}")
             return 1
 
-    judge = None if args.no_judge else LlmJudge(getattr(app.clients, cfg.judge_model), cfg.judge_max_tokens)
+    judge = None if args.no_judge else LlmJudge(getattr(app.clients, cfg.judge_model), cfg.judge_max_tokens,
+                                                 cfg.judge_retry_max_tokens)
     access = args.access or cfg.access_level
     nvidia = get_nvidia_settings()
     meta = {

@@ -43,3 +43,29 @@ def test_judge_sends_question_reference_and_answer_at_temperature_0() -> None:
     prompt = llm.messages[0].content
     assert "Question: Torque?" in prompt and "Reference answer: 52 Nm." in prompt and "Assistant answer: 52 Nm [1]" in prompt
     assert llm.options == {"temperature": 0, "max_tokens": 99}
+
+
+def test_unreadable_reply_gets_one_retry_with_a_bigger_budget() -> None:
+    class FakeLLM:
+        def __init__(self) -> None:
+            self.budgets: list[object] = []
+
+        def chat(self, messages: list[Message], **options: object) -> str:
+            self.budgets.append(options["max_tokens"])
+            return "" if len(self.budgets) == 1 else '{"verdict": "correct", "reason": "ok"}'
+
+    llm = FakeLLM()
+    assert LlmJudge(llm, max_tokens=100, retry_max_tokens=500).judge("q", "r", "a").verdict == CORRECT
+    assert llm.budgets == [100, 500]
+
+
+def test_no_retry_configured_keeps_the_error() -> None:
+    class EmptyLLM:
+        calls = 0
+
+        def chat(self, messages: list[Message], **options: object) -> str:
+            EmptyLLM.calls += 1
+            return ""
+
+    assert LlmJudge(EmptyLLM(), max_tokens=100).judge("q", "r", "a").verdict == ERROR
+    assert EmptyLLM.calls == 1

@@ -42,6 +42,9 @@ Rules:
   With aggregates use string_agg(DISTINCT source, ', ') AS sources; for plain rows use source AS sources.
 - Return the columns that explain the answer too (e.g. the count per month for a trend, the supplier name
   for a contract), not only a final number.
+- A total over several periods: also return the value for each period (one row per period, in order), so the
+  answer can show the breakdown; the total can be a window function, e.g. sum(x) OVER () AS total.
+- A trend: one row per period, in time order.
 - Text values may differ in case or spelling: prefer ILIKE '%...%' unless the exact value is listed above.
 - A month column holds text 'YYYY-MM': compare as text, e.g. period BETWEEN '2026-01' AND '2026-06'.
 - If these tables cannot answer the question, reply {{"sql": null}}.
@@ -69,6 +72,9 @@ Result ({n} rows{more}):
 
 Rules:
 - Answer in 1-3 sentences. Give the numbers, names and dates that answer the question.
+- If the result has one value per period and the question asks for a total, give the total and the values per period.
+- A range, minimum, maximum or total must use only the rows of the period the question or sentence talks about.
+  Check every number you write against the rows above.
 - For yes/no questions start with "Yes" or "No". A false value or an empty field means the document has no such clause.
 - Don't mention SQL, queries, tables or the database.
 - If the result does not answer the question, reply exactly: {not_found}"""

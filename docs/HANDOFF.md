@@ -12,8 +12,8 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M3 Ingestion v1 | Done. 22 samples → 92 chunks with NVIDIA embeddings (2048 dims) in 56 s; re-run skips all 22 with 0 API calls; only SOP-QA-001 Rev 1 and SPEC-HX-4421 Rev A are not latest |
 | M4 Query v1 | Done. `/ask` + `./dev.ps1 ask`: answers cite doc/revision/page; all 5 unanswerable golden questions declined; right source in top 5 for 35/35 answerable. Owner: ask 10 questions by hand |
 | M5 Evaluation | Done. `./dev.ps1 eval` → `eval/results/<date>.md`. Baseline 2026-12-06: 25/35 correct, 0 wrong, 4 false declines (visual ×2, negation, multi-hop), 5/5 correct declines |
-| M6 Structured extraction + summaries | Done (2 of 3 goals). Facts → Postgres (55/55 defect rows, 8/8 contracts exact), summaries, router sql/summary/search with fallback. Router off → on: 25/42 → 30/42; numbers 5/8 → 7/8, negation 2/6 → 6/6, global_summary 4/5 → 3/5 (open: Q44 answer slip, Q22 judge) |
-| M7 Simple UI | **Next** (or first the M6 "Next steps" in `docs/explain/M6.md`) |
+| M6 Structured extraction + summaries | Done. Facts → Postgres (55/55 defect rows, 8/8 contracts exact), summaries, router sql/summary/search with fallback. Router off → on (round 2): 25/42 → 32/42; numbers 5/8 → 8/8, negation 2/6 → 5/6, global_summary 4/5 → 5/5. Open: Q27 regression (partial), Q18 partial |
+| M7 Simple UI | **Next** |
 
 ## Decisions made so far (and why)
 - **Shortcuts:** `dev.ps1` (PowerShell), not a Makefile: the owner is on Windows.
@@ -46,7 +46,7 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 2. Ask 10 questions by hand (`docs/explain/M4.md`, "Your task").
 3. Read the M5 scorecard; check 3 "Not right" items against the PDFs (`docs/explain/M5.md`).
 4. Review M2 output (see `docs/explain/M2.md`, "Your task").
-5. Decide on the M6 "Next steps" (Q44, Q22 judge, Q41, Q18) before or after M7 (`docs/explain/M6.md`).
+5. Decide whether to chase the Q27/Q18 "context fact" gap (`docs/explain/M6.md`, "Round 2") before or after M7.
 
 ## Setting up a new laptop
 ```powershell

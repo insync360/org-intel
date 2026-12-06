@@ -17,7 +17,9 @@ Tools:
 - "sql": database tables of facts extracted from the documents. Use it for counting, totals, sums,
   averages, maximum/minimum, rankings, trends of numbers over time, comparing values across many
   documents, and questions about what is missing or absent ("which ... have no ...", "does ... include ...")
-  when the tables hold that information. Tables:
+  when the tables hold that information. Also use it for a property stored in a table column (e.g. a contract's
+  renewal, warranty, notice period or dates), even when the row is named indirectly, such as "the supplier of
+  part X" (look at what each supplier supplies). Tables:
 {tables}
 - "summary": one short summary per document. Use it for broad theme or overview questions
   ("main issues", "what happened in a quarter") that are not about exact numbers.
