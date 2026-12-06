@@ -3,6 +3,7 @@
 Unknown keys are rejected, so a typo in the YAML fails at startup with a clear message.
 """
 
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -14,14 +15,48 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+ModelName = Literal["llm", "llm_light"]
+ColumnType = Literal["text", "int", "bool", "month", "date"]
+_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
+# Every structured row carries these, so they can't be used as column names (see stores/postgres_store.py)
+METADATA_COLUMNS = ("source", "doc_no", "doc_type", "department", "date", "version", "is_latest", "access_level")
+
+
+def _check_identifier(name: str, what: str) -> str:
+    if not _IDENTIFIER.match(name):
+        raise ValueError(f"{what} '{name}' must be lower_snake_case (letters, digits, _)")
+    return name
+
+
+class ColumnConfig(_Strict):
+    type: ColumnType
+    description: str  # shown to the LLM that extracts the value and to the LLM that writes SQL
+
+
+class StructuredConfig(_Strict):
+    """Facts this doc type puts into a Postgres table at ingestion (M6)."""
+
+    table: str
+    rows: Literal["one", "many"]  # one row per document (a contract) or many (a defect table)
+    description: str  # what one row means
+    columns: dict[str, ColumnConfig]
+
+    @model_validator(mode="after")
+    def _names_are_safe(self) -> "StructuredConfig":
+        _check_identifier(self.table, "table")
+        for name in self.columns:
+            _check_identifier(name, "column")
+            if name in METADATA_COLUMNS:
+                raise ValueError(f"column '{name}' clashes with a metadata column {METADATA_COLUMNS}")
+        return self
+
+
 class DocTypeConfig(_Strict):
     match: str | None = None  # filename pattern, e.g. "SOP-*"; None for the default type
     chunker: str = "default"
     max_tokens: int | None = None
     keyword_boost: bool = False
-    tables_to_sql: bool = False
-    extract_fields: list[str] = Field(default_factory=list)
-    extract_attributes: list[str] = Field(default_factory=list)
+    structured: StructuredConfig | None = None  # facts -> Postgres (M6)
     department: str | None = None  # overrides department_default for this doc type
 
 
@@ -57,12 +92,36 @@ class AnswerConfig(_Strict):
     max_chunk_chars: int = Field(gt=0)
 
 
+class EnrichmentConfig(_Strict):
+    """Work done once per document at ingestion (M6): structured facts and a summary."""
+
+    model: ModelName
+    extraction_max_tokens: int = Field(gt=0)
+    summaries: bool = True
+    summary_max_tokens: int = Field(gt=0)
+    max_document_chars: int = Field(gt=0)  # longer documents are cut before they go to the LLM
+
+
+class RoutingConfig(_Strict):
+    """Question time (M6): pick SQL, summaries or normal search."""
+
+    enabled: bool = True
+    model: ModelName
+    router_max_tokens: int = Field(gt=0)
+    sql_max_tokens: int = Field(gt=0)
+    sql_repair_attempts: int = Field(ge=0)  # after a database error, show the error to the SQL writer this often
+    statement_timeout_ms: int = Field(gt=0)
+    max_rows: int = Field(gt=0)
+    max_distinct_values: int = Field(gt=0)  # example values per text column shown to the SQL writer
+    summary_top_k: int = Field(gt=0)
+
+
 class EvaluationConfig(_Strict):
     golden_path: Path
     results_dir: Path
     k: int = Field(gt=0)
     access_level: str
-    judge_model: Literal["llm", "llm_light"]
+    judge_model: ModelName
     judge_max_tokens: int = Field(gt=0)
 
 
@@ -74,13 +133,22 @@ class ClientConfig(_Strict):
     ingestion: IngestionConfig
     retrieval: RetrievalConfig
     answer: AnswerConfig
+    enrichment: EnrichmentConfig
+    routing: RoutingConfig
     evaluation: EvaluationConfig
 
     @model_validator(mode="after")
     def _eval_level_is_known(self) -> "ClientConfig":
         if self.evaluation.access_level not in self.retrieval.access_levels:
             raise ValueError(f"evaluation.access_level '{self.evaluation.access_level}' is not in access_levels")
+        tables = [t.structured.table for t in self.doc_types.values() if t.structured]
+        if len(tables) != len(set(tables)):
+            raise ValueError(f"two doc types use the same structured table: {tables}")
         return self
+
+    def structured_types(self) -> dict[str, StructuredConfig]:
+        """{doc_type: its structured config}, only for doc types that have one."""
+        return {name: t.structured for name, t in self.doc_types.items() if t.structured}
 
 
 class ClientConfigError(ValueError):

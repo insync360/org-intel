@@ -1,6 +1,7 @@
 """Run golden questions through the real query pipeline and score each one; summarise per failure type."""
 
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -47,6 +48,8 @@ class Row:
     citation_hit: bool | None = None
     verdict: str | None = None  # judge: correct | partial | wrong | error; None if not judged
     reason: str = ""
+    route: str = "search"  # route that produced the answer or decline (M6): sql | summary | search
+    fallback: str = ""  # e.g. "sql:no_rows" when the chosen route handed over to search
     seconds: float = 0.0
 
     @property
@@ -76,6 +79,8 @@ def score_answer(row: Row, answer: Answer, facts: list[str], judge: Judge | None
     row.answer = answer.answer
     row.declined_reason = answer.declined_reason
     row.cited_sources = list(dict.fromkeys(c.source for c in answer.citations))
+    row.route = answer.route
+    row.fallback = str(answer.debug.get("fallback", ""))
     if not row.answerable:
         return
     row.key_facts = must_contain_score(answer.answer if answer.found else "", facts)
@@ -146,6 +151,7 @@ def summarise_group(rows: list[Row]) -> dict[str, Any]:
         "false_declines": len(answerable) - len(answered),
         "unanswerable": len(unanswerable),
         "correct_declines": sum(1 for r in unanswerable if not r.found),
+        "routes": dict(sorted(Counter(r.route for r in rows).items())),
     }
 
 

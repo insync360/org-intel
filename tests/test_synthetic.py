@@ -2,6 +2,7 @@
 
 import fnmatch
 import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -44,7 +45,7 @@ def _hashes(folder: Path) -> dict[str, str]:
 def test_writes_pdfs_and_manifest(generated) -> None:
     out, manifest, _ = generated
     pdfs = sorted(p.name for p in out.glob("*.pdf"))
-    assert 18 <= len(pdfs) <= 25
+    assert 30 <= len(pdfs) <= 36  # M6: 11 monthly QC reports, 8 contracts
     assert pdfs == sorted(d["file"] for d in manifest)
 
 
@@ -79,7 +80,7 @@ def test_committed_golden_matches_generator(generated) -> None:
 
 def test_golden_shape(generated) -> None:
     _, _, questions = generated
-    assert 35 <= len(questions) <= 45
+    assert 45 <= len(questions) <= 50
     assert len({q["id"] for q in questions}) == len(questions)
     assert {q["failure_type"] for q in questions} == set(FAILURE_TYPES)
     share = sum(not q["answerable"] for q in questions) / len(questions)
@@ -101,6 +102,8 @@ def test_must_contain_facts_are_in_the_source_text(generated, texts) -> None:
             continue
         source_text = " ".join(texts[f] for f in q["source_docs"])
         for fact in q["must_contain"]:
+            if q.get("aggregate") and fact.isdigit():
+                continue  # a computed total (e.g. 210 = sum of 6 reports) is in no single document
             assert fact.lower() in source_text, f"{q['id']}: '{fact}' not in {q['source_docs']}"
 
 
@@ -120,3 +123,22 @@ def test_unanswerable_terms_appear_nowhere(generated, texts) -> None:
     for q in questions:
         for term in q.get("absent_terms", []):
             assert term.lower() not in all_text, f"{q['id']}: '{term}' found in documents"
+
+
+# Fingerprint of Q01-Q40 as committed at the end of M5. They are the regression set: never change them.
+Q01_Q40_SHA256 = "98f7b4e1b1d8e16bcd7119fdb5ddc9614b909f43ddf05aab4329b6b1c5f76a31"
+
+
+def test_q01_to_q40_are_frozen(generated) -> None:
+    _, _, questions = generated
+    first_40 = json.dumps(questions[:40], sort_keys=True, ensure_ascii=False).encode()
+    assert hashlib.sha256(first_40).hexdigest() == Q01_Q40_SHA256, "Q01-Q40 changed: they are the regression set"
+
+
+def test_aggregate_questions_need_more_documents_than_top_n(generated) -> None:
+    _, _, questions = generated
+    top_n = load_client_config(ROOT / "config" / "client.yaml").retrieval.top_n
+    aggregate = [q for q in questions if q.get("aggregate")]
+    assert aggregate and all(int(q["id"][1:]) > 40 for q in aggregate)
+    for q in aggregate:
+        assert len(q["source_docs"]) > top_n, f"{q['id']}: only {len(q['source_docs'])} source docs"

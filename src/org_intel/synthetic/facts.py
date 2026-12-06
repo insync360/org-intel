@@ -54,6 +54,7 @@ class Contract:
     end: str
     renewal_clause: bool
     warranty_months: int | None  # None = no warranty clause at all
+    notice_days: int = 90  # renewal notice period (only written when renewal_clause)
 
 
 CONTRACTS = [
@@ -61,8 +62,13 @@ CONTRACTS = [
     Contract("CTR-2025-021", "Ostrava Precision Castings s.r.o.", "Czech Republic", "CF8M valve body castings for VB-2207", "2025-06-01", "2027-03-31", False, 12),
     Contract("CTR-2026-003", "Bharat Steel Plates Pvt. Ltd.", "India", "SS316L heat-exchanger plates for HX-4421", "2026-01-15", "2027-01-14", True, None),
     Contract("CTR-2026-009", "Lakeside Fasteners Inc.", "USA", "TB-M16 tie-bolts for HX-4421", "2026-02-01", "2027-01-31", False, None),
+    # M6: four more contracts. All have a warranty AND auto-renewal (so Q24/Q25 stay true), but lengths and notice
+    # periods vary, so "less than 24 months" / "not 90 days' notice" questions must look across all 8 contracts.
+    Contract("CTR-2026-012", "Elbe Packaging GmbH", "Germany", "corrugated packaging cartons", "2026-03-01", "2027-02-28", True, 6, 30),
+    Contract("CTR-2026-015", "Midlands Alloy Foils Ltd.", "United Kingdom", "nickel brazing filler foil", "2026-04-01", "2027-03-31", True, 36, 90),
+    Contract("CTR-2026-018", "Deccan Safety Supplies Pvt. Ltd.", "India", "safety gloves and protective equipment", "2026-05-15", "2027-05-14", True, 12, 60),
+    Contract("CTR-2026-022", "Great Lakes Forklift Parts Inc.", "USA", "spare parts for forklift trucks", "2026-07-01", "2027-06-30", True, 18, 60),
 ]
-RENEWAL_NOTICE_DAYS = 90
 
 # SOP-QA-001 incoming inspection: Rev 2 changed the sample size and added a hardness check.
 SOP001_REV1 = {"rev": "1", "date": "2025-03-10", "sample_size": 50, "hardness_check": False}
@@ -79,22 +85,24 @@ MRB_MEMBERS = "the Quality Manager and the Engineering Lead"
 LINE1_LEAK_TEST = "hydrostatic pressure test at 10 bar for 5 minutes"
 LINE2_LEAK_TEST = "helium leak test with a rejection limit of 1.0E-6 mbar·l/s"
 
-MONTHS = ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]
-MONTH_NAMES = {"2026-07": "July 2026", "2026-08": "August 2026", "2026-09": "September 2026",
-               "2026-10": "October 2026", "2026-11": "November 2026"}
+# M6 added Jan-Jun 2026 (ALL_MONTHS = 11 monthly reports). MONTHS stays Jul-Nov: the period Q01-Q40 ask about.
+ALL_MONTHS = [f"2026-{m:02d}" for m in range(1, 12)]
+MONTHS = ALL_MONTHS[6:]
+MONTH_NAMES = {m: f"{name} 2026" for m, name in zip(ALL_MONTHS, [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November"])}
 
-# (machine, part, defect type) -> counts per month (Jul..Nov)
+# (machine, part, defect type) -> counts per month (Jan..Nov). The last 5 values (Jul..Nov) are the M2 originals.
 DEFECTS: dict[tuple[str, str, str], list[int]] = {
-    ("BRAZE-02", "HX-4412", "leak"): [3, 5, 8, 12, 15],
-    ("CNC-07", "VB-2207", "porosity"): [9, 7, 11, 14, 6],
-    ("PRESS-03", "HX-4421", "dimensional"): [4, 6, 5, 3, 2],
-    ("ASSY-1", "HX-4421", "gasket misalignment"): [12, 10, 6, 4, 3],
-    ("CNC-11", "VB-2207", "surface scratch"): [2, 3, 2, 4, 3],
+    ("BRAZE-02", "HX-4412", "leak"): [1, 2, 1, 2, 3, 2, 3, 5, 8, 12, 15],
+    ("CNC-07", "VB-2207", "porosity"): [8, 10, 12, 9, 13, 11, 9, 7, 11, 14, 6],
+    ("PRESS-03", "HX-4421", "dimensional"): [6, 5, 7, 4, 5, 6, 4, 6, 5, 3, 2],
+    ("ASSY-1", "HX-4421", "gasket misalignment"): [15, 14, 16, 13, 15, 14, 12, 10, 6, 4, 3],
+    ("CNC-11", "VB-2207", "surface scratch"): [2, 3, 3, 2, 4, 2, 2, 3, 2, 4, 3],
 }
 
 
 def month_rows(month: str) -> list[tuple[str, str, str, int]]:
-    i = MONTHS.index(month)
+    i = ALL_MONTHS.index(month)
     return [(m, p, d, counts[i]) for (m, p, d), counts in DEFECTS.items()]
 
 
@@ -102,8 +110,14 @@ def month_total(month: str) -> int:
     return sum(row[3] for row in month_rows(month))
 
 
-def defect_series(machine: str, defect: str) -> list[int]:
-    return next(c for (m, _, d), c in DEFECTS.items() if m == machine and d == defect)
+def defect_series(machine: str, defect: str, months: list[str] | None = None) -> list[int]:
+    """Counts for one machine + defect type over `months` (default: Jul-Nov, the M2 period)."""
+    counts = next(c for (m, _, d), c in DEFECTS.items() if m == machine and d == defect)
+    return [counts[ALL_MONTHS.index(month)] for month in (months or MONTHS)]
+
+
+def machine_total(machine: str, months: list[str]) -> int:
+    return sum(count for month in months for m, _, _, count in month_rows(month) if m == machine)
 
 
 # Corrective actions written in the QC reports

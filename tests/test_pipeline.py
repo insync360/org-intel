@@ -139,3 +139,88 @@ def test_pdf_without_text_is_reported_empty(tmp_path: Path, config: ClientConfig
     report = ingest_folder(tmp_path, config, store, FakeEmbedder())
     assert [f.status for f in report.files] == [EMPTY]
     assert store.chunks == {}
+
+
+# --- enrichment (M6): summary chunk + structured facts ---------------------------------
+
+from org_intel.ingestion.pipeline import SUMMARY_CHUNK_INDEX, Enrichment  # noqa: E402
+from org_intel.ingestion.structured import Extraction  # noqa: E402
+
+
+class FakeFacts:
+    """Implements the StructuredStore Protocol in memory."""
+
+    def __init__(self) -> None:
+        self.docs: dict[str, dict] = {}
+        self.latest: list[tuple[str, str]] = []
+        self.schema_ready = False
+
+    def ensure_schema(self) -> None:
+        self.schema_ready = True
+
+    def file_hash_of(self, source: str) -> str | None:
+        return self.docs.get(source, {}).get("hash")
+
+    def replace_document(self, doc, summary, table, rows) -> None:
+        self.docs[doc.source] = {"hash": doc.file_hash, "summary": summary, "table": table, "rows": rows}
+
+    def set_latest(self, doc_no: str, latest_source: str) -> int:
+        self.latest.append((doc_no, latest_source))
+        return 1
+
+    def count(self, table: str) -> int:
+        return len(self.docs)
+
+
+class FakeExtractor:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def extract(self, doc, cfg) -> Extraction:
+        self.calls += 1
+        return Extraction(cfg.table, [{"supplier": "X"}], ["one value dropped"])
+
+
+class FakeSummarizer:
+    def summarise(self, doc) -> str:
+        return f"Summary of {doc.doc_no}."
+
+
+def test_enrichment_adds_summary_chunk_and_facts(folder: Path, config: ClientConfig) -> None:
+    store, facts, extractor = FakeStore(), FakeFacts(), FakeExtractor()
+    enrichment = Enrichment(facts, extractor, FakeSummarizer())
+    report = ingest_folder(folder, config, store, FakeEmbedder(), enrichment)
+
+    assert facts.schema_ready
+    summaries = [c for c in store.chunks.values() if c.chunk_index == SUMMARY_CHUNK_INDEX]
+    assert len(summaries) == 2 and summaries[0].text.endswith("Summary: Summary of SOP-QA-009.")
+    assert facts.docs["SOP-QA-009_Rev2.pdf"]["summary"] == "Summary of SOP-QA-009."
+    assert facts.docs["SOP-QA-009_Rev2.pdf"]["table"] is None  # SOPs have no structured config
+    assert extractor.calls == 0
+    assert all(f.summarized and f.facts == 0 for f in report.files)
+    assert ("SOP-QA-009", "SOP-QA-009_Rev2.pdf") in facts.latest  # is_latest kept in step in Postgres
+
+
+def test_structured_doc_type_gets_facts(tmp_path: Path, config: ClientConfig) -> None:
+    c = canvas.Canvas(str(tmp_path / "CTR-2026-099.pdf"), pagesize=A4, invariant=1)
+    c.drawString(72, 780, "Doc No: CTR-2026-099   Rev: 1   Effective: 2026-01-01   Classification: Confidential")
+    c.drawString(72, 760, "1. Parties")
+    c.drawString(72, 740, "Supplier X")
+    c.save()
+    facts, extractor = FakeFacts(), FakeExtractor()
+    report = ingest_folder(tmp_path, config, FakeStore(), FakeEmbedder(), Enrichment(facts, extractor))
+
+    assert extractor.calls == 1
+    assert facts.docs["CTR-2026-099.pdf"]["table"] == "contracts"
+    assert report.files[0].facts == 1 and report.files[0].dropped == ("one value dropped",)
+    assert report.files[0].summarized is False  # no summarizer given
+
+
+def test_file_is_reingested_when_postgres_lacks_it(folder: Path, config: ClientConfig) -> None:
+    store = FakeStore()
+    ingest_folder(folder, config, store, FakeEmbedder())  # M5-style run: Milvus only
+    facts = FakeFacts()
+    report = ingest_folder(folder, config, store, FakeEmbedder(), Enrichment(facts, FakeExtractor(), FakeSummarizer()))
+    assert report.count(INGESTED) == 2 and len(facts.docs) == 2
+    again = ingest_folder(folder, config, store, FakeEmbedder(), Enrichment(facts, FakeExtractor(), FakeSummarizer()))
+    assert again.count(SKIPPED) == 2

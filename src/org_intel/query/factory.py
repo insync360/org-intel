@@ -1,4 +1,4 @@
-"""Wire the real query pipeline from settings: Milvus + NVIDIA embedder, reranker and LLM."""
+"""Wire the real query pipeline from settings: Milvus + Postgres + NVIDIA embedder, reranker and LLMs."""
 
 from dataclasses import dataclass
 
@@ -8,7 +8,10 @@ from org_intel.config.settings import Settings, get_nvidia_settings, get_setting
 from org_intel.query.answerer import Answerer
 from org_intel.query.pipeline import QueryPipeline
 from org_intel.query.retriever import HybridRetriever
+from org_intel.query.router import Router
+from org_intel.query.sql_route import SqlRoute
 from org_intel.stores.milvus_store import MilvusChunkStore
+from org_intel.stores.postgres_store import PostgresStore, build_postgres_store
 
 
 @dataclass
@@ -17,13 +20,24 @@ class QueryApp:
     store: MilvusChunkStore
     clients: NvidiaClients
     config: ClientConfig
+    facts: PostgresStore | None = None  # None when routing is off
 
 
-def build_query_app(settings: Settings | None = None) -> QueryApp:
+def build_query_app(settings: Settings | None = None, routing: bool | None = None) -> QueryApp:
+    """`routing` overrides config `routing.enabled` (the evaluation compares off vs on on the same data)."""
     settings = settings or get_settings()
     config = load_client_config(settings.client_config_path)
+    if routing is not None:
+        config.routing.enabled = routing
     clients = build_nvidia_clients(get_nvidia_settings())
     store = MilvusChunkStore(settings.milvus_uri, settings.milvus_collection)
     retriever = HybridRetriever(store, clients.embedder, config.retrieval)
     answerer = Answerer(clients.llm, config.answer)
-    return QueryApp(QueryPipeline(retriever, clients.reranker, answerer, config), store, clients, config)
+    router = sql_route = facts = None
+    if config.routing.enabled:
+        llm = getattr(clients, config.routing.model)
+        facts = build_postgres_store(settings, config)
+        router = Router(llm, facts.tables(), config.routing.router_max_tokens)
+        sql_route = SqlRoute(llm, facts, config)
+    pipeline = QueryPipeline(retriever, clients.reranker, answerer, config, router, sql_route)
+    return QueryApp(pipeline, store, clients, config, facts)

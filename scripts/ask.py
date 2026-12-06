@@ -29,7 +29,15 @@ def print_answer(a: Answer) -> None:
         rev = f" Rev {c.version}" if c.version else ""
         print(f"  [{c.n}] {c.doc_no}{rev}, page {c.page}  ({c.source})")
     d = a.debug
-    print(f"\n-- access: {d.get('access_level')}   ids: {d.get('ids') or '-'}   unknown ids: {d.get('unknown_ids') or '-'}"
+    fallback = f"  (router chose {d.get('route')}, fell back: {d['fallback']})" if d.get("fallback") else ""
+    print(f"\n-- route: {a.route}{fallback}")
+    if d.get("sql"):
+        print(f"-- SQL: {' '.join(str(d['sql']).split())}")
+        for row in d.get("sql_rows", [])[:10]:
+            print(f"   {' | '.join(row)}")
+    if d.get("sql_detail"):
+        print(f"-- SQL problem: {d['sql_detail']}")
+    print(f"-- access: {d.get('access_level')}   ids: {d.get('ids') or '-'}   unknown ids: {d.get('unknown_ids') or '-'}"
           f"   candidates: {d.get('candidates', '-')}   top rerank score: {d.get('top_rerank_score', '-')}")
     for i, s in enumerate(d.get("sources", []), start=1):
         print(f"   {i}. {s['score']:7.2f}  {s['source']:<24} p{s['page']}  ({s['found_by']})")

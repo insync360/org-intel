@@ -393,3 +393,103 @@ questions:
   answerable: false
   absent_terms:
   - WELD-05
+- id: Q41
+  question: What was the total number of defects from January to June 2026?
+  answer: 210 (32 + 34 + 39 + 30 + 40 + 35).
+  must_contain:
+  - '210'
+  source_docs:
+  - QC-2026-01.pdf
+  - QC-2026-02.pdf
+  - QC-2026-03.pdf
+  - QC-2026-04.pdf
+  - QC-2026-05.pdf
+  - QC-2026-06.pdf
+  failure_type: numbers
+  answerable: true
+  aggregate: true
+- id: Q42
+  question: How many leak defects did BRAZE-02 produce in total from January to November 2026?
+  answer: '54.'
+  must_contain:
+  - '54'
+  source_docs: &id002
+  - QC-2026-01.pdf
+  - QC-2026-02.pdf
+  - QC-2026-03.pdf
+  - QC-2026-04.pdf
+  - QC-2026-05.pdf
+  - QC-2026-06.pdf
+  - QC-2026-07.pdf
+  - QC-2026-08.pdf
+  - QC-2026-09.pdf
+  - QC-2026-10.pdf
+  - QC-2026-11.pdf
+  failure_type: numbers
+  answerable: true
+  aggregate: true
+- id: Q43
+  question: Which machine recorded the most defects in total from January to November 2026?
+  answer: ASSY-1, with 122 defects.
+  must_contain:
+  - ASSY-1
+  - '122'
+  source_docs: *id002
+  failure_type: numbers
+  answerable: true
+  aggregate: true
+- id: Q44
+  question: How did gasket misalignment defects develop from January to November 2026?
+  answer: Stable at 13-16 per month from January to June, then they fell every month from 12 in July to 3 in November.
+  must_contain:
+  - '16'
+  - '3'
+  source_docs: *id002
+  failure_type: global_summary
+  answerable: true
+  aggregate: true
+- id: Q45
+  question: Which months from January to November 2026 had the most and the fewest defects?
+  answer: 'Most: May 2026 (40); fewest: November 2026 (29).'
+  must_contain:
+  - '40'
+  - '29'
+  source_docs: *id002
+  failure_type: global_summary
+  answerable: true
+  aggregate: true
+- id: Q46
+  question: Which supplier contracts do not give at least 24 months of warranty?
+  answer: Ostrava Precision Castings s.r.o. (12 months); Bharat Steel Plates Pvt. Ltd. (no warranty clause); Lakeside Fasteners
+    Inc. (no warranty clause); Elbe Packaging GmbH (6 months); Deccan Safety Supplies Pvt. Ltd. (12 months); Great Lakes Forklift
+    Parts Inc. (18 months).
+  must_contain:
+  - Ostrava Precision Castings s.r.o.
+  - Bharat Steel Plates Pvt. Ltd.
+  - Lakeside Fasteners Inc.
+  - Elbe Packaging GmbH
+  - Deccan Safety Supplies Pvt. Ltd.
+  - Great Lakes Forklift Parts Inc.
+  source_docs: &id003
+  - CTR-2025-014.pdf
+  - CTR-2025-021.pdf
+  - CTR-2026-003.pdf
+  - CTR-2026-009.pdf
+  - CTR-2026-012.pdf
+  - CTR-2026-015.pdf
+  - CTR-2026-018.pdf
+  - CTR-2026-022.pdf
+  failure_type: negation
+  answerable: true
+  aggregate: true
+- id: Q47
+  question: Which supplier contracts renew automatically but do not require 90 days' notice?
+  answer: Elbe Packaging GmbH (30 days); Deccan Safety Supplies Pvt. Ltd. (60 days); Great Lakes Forklift Parts Inc. (60 days).
+  must_contain:
+  - Elbe Packaging GmbH
+  - Deccan Safety Supplies Pvt. Ltd.
+  - Great Lakes Forklift Parts Inc.
+  source_docs: *id003
+  failure_type: negation
+  answerable: true
+  aggregate: true

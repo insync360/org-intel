@@ -1,17 +1,24 @@
-"""Answer one question: IDs -> retrieve -> rerank -> decline check -> LLM answer -> citation check.
+"""Answer one question: IDs -> route -> (SQL | summaries | search) -> answer with citations, or decline.
+
+Search: retrieve -> rerank -> decline check -> LLM answer -> citation check (M4).
+M6 adds a router in front: counting / trend / "which ... have no ..." questions try SQL over the facts
+extracted at ingestion, theme questions try the document summaries. Both fall back to search when they
+can't answer, so the router can add answers but never remove one.
 
 All parts come in as parameters (small Protocols), so unit tests run with fakes and any part can be
 swapped (another reranker, a self-hosted LLM) without touching this file.
 """
 
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from org_intel.clients.base import Reranker
 from org_intel.config.client_config import ClientConfig
 from org_intel.query.answerer import Answerer
 from org_intel.query.ids import find_ids
 from org_intel.query.retriever import Candidate, Retriever, allowed_levels
+from org_intel.query.router import SEARCH, SQL, SUMMARY
+from org_intel.query.sql_route import SqlOutcome
 
 NOT_FOUND_MESSAGE = "Not found in the documents."
 
@@ -42,6 +49,7 @@ class Answer:
     citations: list[Citation] = field(default_factory=list)
     declined_reason: str | None = None
     debug: dict[str, Any] = field(default_factory=dict)
+    route: str = SEARCH  # which route produced the answer (or the decline): sql | summary | search
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -65,24 +73,72 @@ def _citation(n: int, c: Candidate, snippet_chars: int = 200) -> Citation:
     return Citation(n, c.source, c.doc_no, c.version, c.page, c.title, body[:snippet_chars])
 
 
+def _sql_citations(outcome: SqlOutcome, snippet_chars: int = 200) -> list[Citation]:
+    """One citation per document the SQL rows came from; the snippet shows that document's rows."""
+    result = outcome.result
+    citations = []
+    for n, src in enumerate(outcome.sources, 1):
+        rows = [r for r in result.rows if src["source"] in str(dict(zip(result.columns, r)).get("sources", ""))]
+        snippet = "; ".join(", ".join(f"{c}={v}" for c, v in zip(result.columns, r) if c != "sources") for r in rows)
+        citations.append(Citation(n, src["source"], src["doc_no"], src["version"], 1, src["title"],
+                                  (snippet or src["summary"])[:snippet_chars]))
+    return citations
+
+
+class QuestionRouter(Protocol):
+    def route(self, question: str) -> str: ...
+
+
+class SqlAnswerer(Protocol):
+    def answer(self, question: str, levels: list[str]) -> SqlOutcome: ...
+
+
 class QueryPipeline:
-    def __init__(self, retriever: Retriever, reranker: Reranker, answerer: Answerer, config: ClientConfig) -> None:
+    def __init__(self, retriever: Retriever, reranker: Reranker, answerer: Answerer, config: ClientConfig,
+                 router: QuestionRouter | None = None, sql_route: SqlAnswerer | None = None) -> None:
         self._retriever = retriever
         self._reranker = reranker
         self._answerer = answerer
         self._config = config
+        self._router = router  # None, or routing.enabled false: every question goes to search (M5 behaviour)
+        self._sql = sql_route
+
+    @property
+    def routing_on(self) -> bool:
+        return self._router is not None and self._config.routing.enabled
 
     def ask(self, question: str, access_level: str | None = None) -> Answer:
         level = access_level or self._config.retrieval.default_access_level
-        allowed_levels(level, self._config.retrieval.access_levels)  # unknown level: fail before any work
+        levels = allowed_levels(level, self._config.retrieval.access_levels)  # unknown level: fail before any work
         debug: dict[str, Any] = {"access_level": level}
 
-        found = self.find_candidates(question, level)
-        debug.update(ids=found.codes, unknown_ids=found.unknown)
-        if found.only_unknown_codes:
+        codes = find_ids(question, self._config.retrieval.id_patterns)
+        unknown = self._retriever.unknown_ids(codes)
+        debug.update(ids=codes, unknown_ids=unknown)
+        if codes and len(unknown) == len(codes):
             return self._decline(question, UNKNOWN_ID, debug)
 
-        candidates = found.candidates
+        route = self._router.route(question) if self.routing_on else SEARCH
+        debug["route"] = route
+        if route == SQL and self._sql is not None:
+            outcome = self._sql.answer(question, levels)
+            debug.update(outcome.debug())
+            if outcome.answer:
+                return Answer(question, True, outcome.answer, _sql_citations(outcome), debug=debug, route=SQL)
+            debug["fallback"] = f"sql:{outcome.reason}"
+        elif route == SUMMARY:
+            limit = self._config.routing.summary_top_k
+            answer = self._answer(question, self._retriever.retrieve_summaries(question, level, limit), debug)
+            if answer.found:
+                answer.route = SUMMARY
+                return answer
+            debug["fallback"] = f"summary:{answer.declined_reason}"
+
+        known = [c for c in codes if c not in unknown]
+        return self._answer(question, self._retriever.retrieve(question, known, level), debug)
+
+    def _answer(self, question: str, candidates: list[Candidate], debug: dict[str, Any]) -> Answer:
+        """Rerank candidates, check the score, let the LLM answer from the best ones, check its citations."""
         debug["candidates"] = len(candidates)
         if not candidates:
             return self._decline(question, NO_CANDIDATES, debug)

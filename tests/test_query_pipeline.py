@@ -24,6 +24,7 @@ from org_intel.query.retriever import (
     HybridRetriever,
     UnknownAccessLevelError,
     allowed_levels,
+    SUMMARY_CHUNKS,
     build_filter,
 )
 
@@ -158,10 +159,10 @@ def test_allowed_levels_are_own_and_lower(config: ClientConfig) -> None:
     assert allowed_levels("confidential", levels) == ["public", "internal", "confidential"]
 
 
-def test_filter_is_latest_and_access(config: ClientConfig) -> None:
-    assert build_filter("internal", config.retrieval) == 'is_latest == true and access_level in ["public", "internal"]'
+def test_filter_is_latest_access_and_chunk_kind(config: ClientConfig) -> None:
+    assert build_filter("internal", config.retrieval) ==         'is_latest == true and access_level in ["public", "internal"] and chunk_index >= 0'
     config.retrieval.latest_only = False
-    assert build_filter("public", config.retrieval) == 'access_level in ["public"]'
+    assert build_filter("public", config.retrieval, SUMMARY_CHUNKS) == 'access_level in ["public"] and chunk_index == -1'
 
 
 # --- HybridRetriever with a fake store --------------------------------------------------
@@ -202,3 +203,108 @@ def test_hybrid_retriever_merges_exact_id_hits_without_duplicates(config: Client
     assert [(c.id, c.found_by) for c in cands] == [("c0", HYBRID), ("c1", HYBRID), ("c2", EXACT_ID)]
     assert set(store.filters) == {build_filter("internal", config.retrieval)}
     assert retriever.unknown_ids(["HX-4421", "HX-4471"]) == ["HX-4471"]
+
+
+# --- routing (M6) ------------------------------------------------------------------------
+
+from org_intel.query.pipeline import _sql_citations  # noqa: E402
+from org_intel.query.router import SEARCH, SQL, SUMMARY  # noqa: E402
+from org_intel.query.sql_route import NO_ROWS, SqlOutcome  # noqa: E402
+from org_intel.stores.postgres_store import QueryResult  # noqa: E402
+
+
+class FakeRouter:
+    def __init__(self, route: str) -> None:
+        self.route_to = route
+        self.calls = 0
+
+    def route(self, question: str) -> str:
+        self.calls += 1
+        return self.route_to
+
+
+class FakeSql:
+    def __init__(self, outcome: SqlOutcome) -> None:
+        self.outcome = outcome
+        self.levels: list[list[str]] = []
+
+    def answer(self, question: str, levels: list[str]) -> SqlOutcome:
+        self.levels.append(levels)
+        return self.outcome
+
+
+class SummaryRetriever(FakeRetriever):
+    def __init__(self, candidates, summaries) -> None:
+        super().__init__(candidates)
+        self.summaries = summaries
+        self.summary_calls = 0
+
+    def retrieve_summaries(self, question: str, access_level: str, limit: int) -> list[Candidate]:
+        self.summary_calls += 1
+        return self.summaries
+
+
+ROWS = QueryResult(["supplier", "sources"], [("Lakeside Fasteners Inc.", "CTR-2026-009.pdf")], False)
+SQL_ANSWER = SqlOutcome("No. Lakeside's contract has no warranty clause.", sql="SELECT ...", result=ROWS,
+                        sources=[{"source": "CTR-2026-009.pdf", "doc_no": "CTR-2026-009", "version": "1",
+                                  "title": "Supply Agreement", "summary": "s"}])
+
+
+def _routed(config, route, sql_outcome=SQL_ANSWER, summaries=(), scores=(-1.0,), reply="52 Nm [1]"):
+    retriever = SummaryRetriever([_cand(0)], list(summaries))
+    sql = FakeSql(sql_outcome)
+    router = FakeRouter(route)
+    p = QueryPipeline(retriever, FakeReranker(list(scores)), Answerer(FakeLLM(reply), config.answer), config,
+                      router, sql)
+    return p, retriever, sql, router
+
+
+def test_sql_route_answers_with_document_citations(config: ClientConfig) -> None:
+    p, retriever, sql, _ = _routed(config, SQL)
+    a = p.ask("Does the Lakeside contract include a warranty?", "confidential")
+    assert a.found and a.route == SQL and a.answer.startswith("No.")
+    assert [(c.n, c.source, c.page) for c in a.citations] == [(1, "CTR-2026-009.pdf", 1)]
+    assert "supplier=Lakeside Fasteners Inc." in a.citations[0].snippet
+    assert sql.levels == [["public", "internal", "confidential"]]
+    assert retriever.calls == []  # search never ran
+    assert a.debug["route"] == SQL and a.debug["sql"] == "SELECT ..."
+
+
+def test_sql_route_falls_back_to_search(config: ClientConfig) -> None:
+    p, retriever, _, _ = _routed(config, SQL, sql_outcome=SqlOutcome(None, reason=NO_ROWS))
+    a = p.ask("What warranty is in the Rheinmetall contract?")
+    assert a.found and a.route == SEARCH and a.answer == "52 Nm [1]"
+    assert len(retriever.calls) == 1 and a.debug["fallback"] == "sql:no_rows"
+
+
+def test_summary_route_uses_summary_chunks(config: ClientConfig) -> None:
+    summary = _cand(9, "Summary: brazing leaks rose every month", source="QB-2026-Q3.pdf")
+    p, retriever, _, _ = _routed(config, SUMMARY, summaries=[summary], reply="Brazing leaks rose [1]")
+    a = p.ask("What were the main quality issues in Q3 2026?")
+    assert a.found and a.route == SUMMARY and a.citations[0].source == "QB-2026-Q3.pdf"
+    assert retriever.summary_calls == 1 and retriever.calls == []
+
+
+def test_summary_route_falls_back_to_search_when_it_declines(config: ClientConfig) -> None:
+    p, retriever, _, _ = _routed(config, SUMMARY, summaries=[])
+    a = p.ask("Main issues?")
+    assert a.found and a.route == SEARCH and a.debug["fallback"] == "summary:no_candidates"
+
+
+def test_unknown_code_declines_before_routing(config: ClientConfig) -> None:
+    p, _, sql, router = _routed(config, SQL)
+    a = p.ask("How many defects did WELD-05 produce?")
+    assert a.declined_reason == UNKNOWN_ID and router.calls == 0 and sql.levels == []
+
+
+def test_routing_off_never_calls_the_router(config: ClientConfig) -> None:
+    config.routing.enabled = False
+    p, retriever, _, router = _routed(config, SQL)
+    a = p.ask("How many leaks?")
+    assert a.route == SEARCH and router.calls == 0 and len(retriever.calls) == 1
+
+
+def test_sql_citations_fall_back_to_summary_snippet() -> None:
+    outcome = SqlOutcome("x", result=QueryResult(["n"], [(3,)], False),
+                         sources=[{"source": "A.pdf", "doc_no": "A", "version": "1", "title": "T", "summary": "Sum."}])
+    assert _sql_citations(outcome)[0].snippet == "Sum."

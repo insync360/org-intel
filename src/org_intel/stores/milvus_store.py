@@ -204,8 +204,10 @@ class MilvusChunkStore:
         return self.query(expr, CHUNK_FIELDS, limit=limit)
 
     def id_exists(self, code: str) -> bool:
-        """Does `code` appear in any stored chunk (any revision, any access level)?"""
-        return bool(self.chunks_containing(code, limit=1))
+        """Does `code` appear in any stored text chunk (any revision, any access level)?
+
+        Summary chunks don't count: they are LLM-written, so a code there is not proof it is in a document."""
+        return bool(self.chunks_containing(code, limit=1, filter_expr="chunk_index >= 0"))
 
     def close(self) -> None:
         self._client.close()

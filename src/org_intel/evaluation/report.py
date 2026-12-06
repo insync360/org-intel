@@ -9,15 +9,20 @@ from typing import Any
 from org_intel.evaluation.runner import Row
 
 
-def next_result_stem(results_dir: Path, day: date) -> Path:
-    """eval/results/2026-12-06, then 2026-12-06-2, -3 …: old results are never overwritten."""
-    base = results_dir / day.isoformat()
+def next_result_stem(results_dir: Path, day: date, label: str = "") -> Path:
+    """eval/results/2026-12-06[-label], then …-2, -3: old results are never overwritten."""
+    name = f"{day.isoformat()}-{label}" if label else day.isoformat()
+    base = results_dir / name
     if not base.with_suffix(".json").exists():
         return base
     n = 2
-    while (results_dir / f"{day.isoformat()}-{n}.json").exists():
+    while (results_dir / f"{name}-{n}.json").exists():
         n += 1
-    return results_dir / f"{day.isoformat()}-{n}"
+    return results_dir / f"{name}-{n}"
+
+
+def routes_text(routes: dict[str, int]) -> str:
+    return ", ".join(f"{name} {count}" for name, count in routes.items()) or "-"
 
 
 def _num(value: float | None, digits: int = 2) -> str:
@@ -43,7 +48,7 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
         "",
         f"{o['n']} questions ({o['answerable']} answerable, {o['unanswerable']} unanswerable).  "
         f"Access level `{meta.get('access_level')}`.  Judge: `{meta.get('judge_model') or 'off'}`.  "
-        f"Git `{meta.get('git_commit', '?')}`.",
+        f"Router: **{meta.get('routing', 'off')}**.  Git `{meta.get('git_commit', '?')}`.",
         "",
         "## Headline",
         "",
@@ -56,19 +61,20 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
         f"| Citation points to a right document | {_frac(o['citation_hits'], o['answered'])} |",
         f"| Correct declines (unanswerable said \"not found\") | {_frac(o['correct_declines'], o['unanswerable'])} |",
         f"| False declines (answerable said \"not found\") | {_frac(o['false_declines'], o['answerable'])} |",
+        f"| Routes used | {routes_text(o.get('routes', {}))} |",
         "",
         "## Scorecard per failure type",
         "",
         f"| failure type | n | recall@{k} | MRR hybrid | MRR rerank | correct | partial | wrong "
-        "| key facts | cites ok | false declines | correct declines |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| key facts | cites ok | false declines | correct declines | routes |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name, s in summary["by_type"].items():
         lines.append(
             f"| {name} | {s['n']} | {_num(s['recall_at_k'])} | {_num(s['mrr_hybrid'])} | {_num(s['mrr_rerank'])} "
             f"| {_frac(s['correct'], s['answerable'])} | {s['partial']} | {s['wrong']} | {_num(s['key_facts'])} "
             f"| {_frac(s['citation_hits'], s['answered'])} | {_frac(s['false_declines'], s['answerable'])} "
-            f"| {_frac(s['correct_declines'], s['unanswerable'])} |"
+            f"| {_frac(s['correct_declines'], s['unanswerable'])} | {routes_text(s.get('routes', {}))} |"
         )
     problems = [r for r in rows if r.outcome not in ("correct", "correct_decline", "not_judged")]
     lines += ["", f"## Not right ({len(problems)}): the to-do list", ""]
@@ -77,7 +83,8 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
     for r in problems:
         answer = " ".join(r.answer.split())
         lines += [
-            f"- **{r.id}** `{r.failure_type}` **{r.outcome}**: {r.question}",
+            f"- **{r.id}** `{r.failure_type}` **{r.outcome}** (route `{r.route}`"
+            f"{f', fallback {r.fallback}' if r.fallback else ''}): {r.question}",
             f"  - expected: {r.reference}",
             f"  - got: {answer[:300]}{'…' if len(answer) > 300 else ''}",
         ]
@@ -87,10 +94,11 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
 
 
 def write_results(
-    results_dir: Path, rows: list[Row], summary: dict[str, Any], meta: dict[str, Any], day: date | None = None
+    results_dir: Path, rows: list[Row], summary: dict[str, Any], meta: dict[str, Any], day: date | None = None,
+    label: str = "",
 ) -> tuple[Path, Path]:
     results_dir.mkdir(parents=True, exist_ok=True)
-    stem = next_result_stem(results_dir, day or date.today())
+    stem = next_result_stem(results_dir, day or date.today(), label)
     meta = {**meta, "run": stem.name}
     json_path, md_path = stem.with_suffix(".json"), stem.with_suffix(".md")
     payload = {"meta": meta, "summary": summary, "rows": [{**asdict(r), "outcome": r.outcome} for r in rows]}

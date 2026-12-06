@@ -5,8 +5,38 @@ department_default: quality
 doc_types:
   sop:       { match: "SOP-*",  chunker: by_heading, max_tokens: 800 }
   spec:      { match: "SPEC-*", chunker: key_value,  keyword_boost: true }
-  qc_report: { match: "QC-*",   chunker: default,    tables_to_sql: true, extract_fields: [defect_type, machine_id, date, count] }
-  contract:  { match: "CTR-*",  chunker: by_heading, department: procurement, extract_attributes: [has_renewal_clause, has_warranty_clause] }
+  qc_report:
+    match: "QC-*"
+    chunker: default
+    structured:                  # M6: the defect table of each monthly report -> Postgres
+      table: defects
+      rows: many
+      description: "One row per machine, part and defect type in a monthly quality report"
+      columns:
+        period:      { type: month, description: "month the report covers, YYYY-MM" }
+        machine:     { type: text,  description: "machine ID, e.g. CNC-07" }
+        part:        { type: text,  description: "part code, e.g. HX-4421" }
+        defect_type: { type: text,  description: "defect type, lower case, e.g. porosity, leak" }
+        defect_count: { type: int,  description: "number of defects" }
+  contract:
+    match: "CTR-*"
+    chunker: by_heading
+    department: procurement
+    structured:                  # M6: contract terms and yes/no clauses -> Postgres
+      table: contracts
+      rows: one
+      description: "One row per supplier contract"
+      columns:
+        supplier:            { type: text, description: "supplier company name, exactly as written" }
+        country:             { type: text, description: "supplier country" }
+        supplies:            { type: text, description: "what the supplier delivers (scope of supply)" }
+        start_date:          { type: date, description: "date the agreement starts, YYYY-MM-DD" }
+        end_date:            { type: date, description: "date the agreement ends, YYYY-MM-DD" }
+        has_renewal_clause:  { type: bool, description: "true if the contract renews automatically, false if it has no renewal clause" }
+        renewal_notice_days: { type: int,  description: "days of written notice needed to stop renewal; null if no renewal clause" }
+        has_warranty_clause: { type: bool, description: "true if the contract has a warranty clause, false if not" }
+        warranty_months:     { type: int,  description: "warranty period in months; null if no warranty clause" }
+        payment_days:        { type: int,  description: "payment due this many days after invoice" }
   default:   { chunker: default, max_tokens: 800 }
 
 metadata: [department, doc_type, date, version, is_latest, access_level]
@@ -47,6 +77,24 @@ answer:
   temperature: 0
   max_tokens: 2048       # includes the model's hidden reasoning tokens, so keep headroom
   max_chunk_chars: 2000  # each source is cut to this length in the prompt
+
+enrichment:              # M6: once per document at ingestion
+  model: llm                      # llm | llm_light
+  extraction_max_tokens: 4096     # structured facts as JSON (includes hidden reasoning)
+  summaries: true                 # one summary per document -> Postgres + a summary chunk in Milvus
+  summary_max_tokens: 2048
+  max_document_chars: 20000       # a longer document is cut before it goes to the LLM
+
+routing:                 # M6: at question time, pick SQL / summaries / normal search
+  enabled: true                   # false = M5 behaviour (every question goes to normal search)
+  model: llm                      # router + SQL writer
+  router_max_tokens: 1024
+  sql_max_tokens: 2048
+  sql_repair_attempts: 1          # a query Postgres refused (syntax error) gets one retry with the error shown
+  statement_timeout_ms: 5000      # Postgres stops a generated query after this long
+  max_rows: 50                    # rows of a SQL result the answer step may read
+  max_distinct_values: 30         # real values per text column shown to the SQL writer
+  summary_top_k: 10               # summary chunks searched for theme questions
 
 evaluation:
   golden_path: eval/golden.yaml

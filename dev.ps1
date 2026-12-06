@@ -7,9 +7,10 @@
 #   install   create .venv and install the project
 #   smoke     one call per NVIDIA model (add --models to list catalog IDs)
 #   samples   regenerate the synthetic PDFs (data/samples) and eval/golden.yaml
-#   ingest    ingest data/samples into Milvus (or: ./dev.ps1 ingest <folder> [--rebuild])
+#   ingest    ingest data/samples into Milvus + Postgres (or: ./dev.ps1 ingest <folder> [--rebuild])
 #   ask       ask a question: ./dev.ps1 ask "What is the torque for HX-4421?" [--access confidential]
-#   eval      run the golden questions, write eval/results/<date>.md  [--ids Q01,Q17] [--no-judge]
+#   eval      run the golden questions -> eval/results/  [--ids Q01,Q17] [--no-judge] [--router on|off]
+#   eval-compare  compare two runs: ./dev.ps1 eval-compare <before.json> <after.json>
 
 param(
     [Parameter(Position = 0)][string]$Command = "help",
@@ -32,6 +33,7 @@ switch ($Command) {
     "ingest"   { $a = @($Rest | Where-Object { $_ }); if (-not $a -or $a[0].StartsWith("--")) { $a = @("data\samples") + $a }; & $Py scripts\ingest.py @a }
     "ask"      { & $Py scripts\ask.py @Rest }
     "eval"     { & $Py scripts\evaluate.py @Rest }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 12 }
+    "eval-compare" { & $Py scripts\compare_runs.py @Rest }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 13 }
 }
 exit $LASTEXITCODE

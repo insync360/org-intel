@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     postgres_db: str = "orgintel"
     postgres_user: str = "orgintel"
     postgres_password: SecretStr  # required: no default
+    postgres_schema: str = "kb"  # where ingestion stores structured facts (M6)
+    postgres_reader_role: str = "kb_reader"  # no-login role that generated SQL runs as (row-level security)
 
     # Neo4j (entity graph)
     neo4j_uri: str = "bolt://localhost:7687"

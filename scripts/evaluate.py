@@ -1,7 +1,10 @@
 """Run the golden questions and write a scorecard to eval/results/<date>.md (+ .json with every detail).
 
-    .venv\\Scripts\\python scripts\\evaluate.py                          # all 40 questions, with the LLM judge
+    .venv\\Scripts\\python scripts\\evaluate.py                          # all golden questions, with the LLM judge
     .venv\\Scripts\\python scripts\\evaluate.py --ids Q01,Q28 --no-judge  # quick check: retrieval + key facts only
+    .venv\\Scripts\\python scripts\\evaluate.py --router off             # M5 behaviour on today's data (A/B test)
+
+Results go to eval/results/<date>-router-<on|off>.md (+ .json). Compare two runs with scripts/compare_runs.py.
 
 Needs the databases (./dev.ps1 up), ingested documents (./dev.ps1 ingest) and the NVIDIA key.
 All model calls are cached, so re-running unchanged questions is fast and free.
@@ -26,6 +29,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ids", help="comma-separated question ids, e.g. Q01,Q17 (default: all)")
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM judge (retrieval + key facts only)")
     parser.add_argument("--access", help="access level to ask with (default: evaluation.access_level in config)")
+    parser.add_argument("--router", choices=["on", "off"],
+                        help="route questions to SQL / summaries (default: routing.enabled in config)")
     return parser.parse_args()
 
 
@@ -40,13 +45,13 @@ def git_commit() -> str:
 def show(row: Row) -> None:
     mark = "ok " if row.outcome in ("correct", "correct_decline") else "-- " if row.outcome == "not_judged" else "!! "
     recall = "" if row.recall_at_k is None else f"recall={row.recall_at_k:.2f} "
-    print(f"{mark}{row.id} {row.failure_type:<15} {row.outcome:<22} {recall}{row.seconds:5.1f}s")
+    print(f"{mark}{row.id} {row.failure_type:<15} {row.outcome:<22} {row.route:<8} {recall}{row.seconds:5.1f}s")
 
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()
-    app = build_query_app()
+    app = build_query_app(routing=None if args.router is None else args.router == "on")
     cfg = app.config.evaluation
     questions = yaml.safe_load(cfg.golden_path.read_text(encoding="utf-8"))["questions"]
     if args.ids:
@@ -71,9 +76,11 @@ def main() -> int:
         "top_n": app.config.retrieval.top_n,
         "decline_threshold": app.config.retrieval.decline_threshold,
         "questions": len(questions),
+        "routing": "on" if app.pipeline.routing_on else "off",
     }
 
-    print(f"Evaluating {len(questions)} questions as '{access}' (judge: {meta['judge_model'] or 'off'})\n")
+    print(f"Evaluating {len(questions)} questions as '{access}' (judge: {meta['judge_model'] or 'off'}, "
+          f"router: {meta['routing']})\n")
     start = time.perf_counter()
     try:
         rows = evaluate(questions, app.pipeline, judge, access, cfg.k, progress=show)
@@ -82,7 +89,7 @@ def main() -> int:
     summary = summarise(rows)
     meta["seconds"] = round(time.perf_counter() - start, 1)
     meta["api_calls"] = {"new": app.clients.cache.misses, "cached": app.clients.cache.hits}
-    json_path, md_path = write_results(cfg.results_dir, rows, summary, meta)
+    json_path, md_path = write_results(cfg.results_dir, rows, summary, meta, label=f"router-{meta['routing']}")
 
     o = summary["overall"]
     print(f"\nCorrect {o['correct']}/{o['answerable']}  partial {o['partial']}  wrong {o['wrong']}  "

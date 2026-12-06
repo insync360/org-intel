@@ -309,7 +309,7 @@ def contract(c: F.Contract) -> DocSpec:
     if c.renewal_clause:
         blocks += [H(f"{n}. Renewal"),
                    P(f"This agreement renews automatically for further periods of 12 months unless either party gives "
-                     f"written notice at least {F.RENEWAL_NOTICE_DAYS} days before the end of the current term.")]
+                     f"written notice at least {c.notice_days} days before the end of the current term.")]
         n += 1
     if c.warranty_months is not None:
         blocks += [H(f"{n}. Warranty"),
@@ -360,7 +360,7 @@ def all_documents() -> list[DocSpec]:
         sop_incoming(F.SOP001_REV1), sop_incoming(F.SOP001_REV2), sop_torque(), sop_nonconforming(),
         sop_calibration(), sop_final(1), sop_final(2),
         spec_hx4421("A"), spec_hx4421("B"), spec_hx4412(), spec_vb2207(), spec_gk118(),
-        *[qc_report(m) for m in F.MONTHS],
+        *[qc_report(m) for m in F.ALL_MONTHS],
         *[contract(c) for c in F.CONTRACTS],
         bulletin_q3(),
     ]

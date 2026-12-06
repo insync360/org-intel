@@ -7,6 +7,9 @@ Fields per question:
   failure_type            which weakness the question probes (see docs/architecture.md)
   answerable              False = the documents do not contain the answer; the system should decline
   absent_terms            (unanswerable only) terms that appear in no document
+  aggregate               (Q41+, M6) the answer combines MORE documents than the LLM reads (top_n): totals over
+                          many monthly reports, or a check across all contracts. Computed numbers in must_contain
+                          appear in no single document.
 """
 
 from org_intel.synthetic import facts as F
@@ -18,6 +21,10 @@ FAILURE_TYPES = ["doc_says", "exact_id", "numbers", "multi_hop", "global_summary
 def _q(failure_type: str, question: str, answer: str, must_contain: list[str], source_docs: list[str]) -> dict:
     return {"question": question, "answer": answer, "must_contain": must_contain,
             "source_docs": source_docs, "failure_type": failure_type, "answerable": True}
+
+
+def _aggregate(failure_type: str, question: str, answer: str, must_contain: list[str], source_docs: list[str]) -> dict:
+    return {**_q(failure_type, question, answer, must_contain, source_docs), "aggregate": True}
 
 
 def _unanswerable(question: str, absent_terms: list[str]) -> dict:
@@ -168,8 +175,51 @@ def _questions() -> list[dict]:
     ]
 
 
+def _aggregate_questions() -> list[dict]:
+    """M6 (Q41+): questions that need more source documents than top_n. Q01-Q40 are never changed."""
+    h1 = F.ALL_MONTHS[:6]
+    h1_files = [f"QC-{m}.pdf" for m in h1]
+    all_files = [f"QC-{m}.pdf" for m in F.ALL_MONTHS]
+    contract_files = [f"{c.file_no}.pdf" for c in F.CONTRACTS]
+
+    h1_total = sum(F.month_total(m) for m in h1)
+    leak_all = F.defect_series("BRAZE-02", "leak", F.ALL_MONTHS)
+    machines = sorted({m for m, _, _ in F.DEFECTS})
+    machine_totals = {m: F.machine_total(m, F.ALL_MONTHS) for m in machines}
+    top_machine = max(machine_totals, key=machine_totals.get)
+    gasket_all = F.defect_series("ASSY-1", "gasket misalignment", F.ALL_MONTHS)
+    totals = {m: F.month_total(m) for m in F.ALL_MONTHS}
+    high, low = max(totals, key=totals.get), min(totals, key=totals.get)
+    short_warranty = [c for c in F.CONTRACTS if c.warranty_months is None or c.warranty_months < 24]
+    short_notice = [c for c in F.CONTRACTS if c.renewal_clause and c.notice_days != 90]
+
+    return [
+        _aggregate("numbers", "What was the total number of defects from January to June 2026?",
+                   f"{h1_total} ({' + '.join(str(totals[m]) for m in h1)}).", [str(h1_total)], h1_files),
+        _aggregate("numbers", "How many leak defects did BRAZE-02 produce in total from January to November 2026?",
+                   f"{sum(leak_all)}.", [str(sum(leak_all))], all_files),
+        _aggregate("numbers", "Which machine recorded the most defects in total from January to November 2026?",
+                   f"{top_machine}, with {machine_totals[top_machine]} defects.",
+                   [top_machine, str(machine_totals[top_machine])], all_files),
+        _aggregate("global_summary", "How did gasket misalignment defects develop from January to November 2026?",
+                   f"Stable at {min(gasket_all[:6])}-{max(gasket_all[:6])} per month from January to June, then they fell "
+                   f"every month from {gasket_all[6]} in July to {gasket_all[-1]} in November.",
+                   [str(max(gasket_all[:6])), str(gasket_all[-1])], all_files),
+        _aggregate("global_summary", "Which months from January to November 2026 had the most and the fewest defects?",
+                   f"Most: {F.MONTH_NAMES[high]} ({totals[high]}); fewest: {F.MONTH_NAMES[low]} ({totals[low]}).",
+                   [str(totals[high]), str(totals[low])], all_files),
+        _aggregate("negation", "Which supplier contracts do not give at least 24 months of warranty?",
+                   "; ".join(f"{c.supplier} ({f'{c.warranty_months} months' if c.warranty_months else 'no warranty clause'})"
+                             for c in short_warranty) + ".",
+                   [c.supplier for c in short_warranty], contract_files),
+        _aggregate("negation", "Which supplier contracts renew automatically but do not require 90 days' notice?",
+                   "; ".join(f"{c.supplier} ({c.notice_days} days)" for c in short_notice) + ".",
+                   [c.supplier for c in short_notice], contract_files),
+    ]
+
+
 def golden_set() -> list[dict]:
-    questions = _questions()
+    questions = _questions() + _aggregate_questions()
     for i, q in enumerate(questions, 1):
         q["id"] = f"Q{i:02d}"
     return [{"id": q.pop("id"), **q} for q in questions]

@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from org_intel.clients.base import Embedder
 from org_intel.config.client_config import RetrievalConfig
 
-HYBRID, EXACT_ID = "hybrid", "exact_id"
+HYBRID, EXACT_ID, SUMMARY = "hybrid", "exact_id", "summary"
 
 
 @dataclass
@@ -25,7 +25,7 @@ class Candidate:
     page: int
     doc_type: str
     access_level: str
-    found_by: str  # HYBRID or EXACT_ID
+    found_by: str  # HYBRID, EXACT_ID or SUMMARY
     rerank_score: float | None = None
 
     @classmethod
@@ -39,6 +39,8 @@ class Retriever(Protocol):
 
     def retrieve(self, question: str, codes: list[str], access_level: str) -> list[Candidate]: ...
 
+    def retrieve_summaries(self, question: str, access_level: str, limit: int) -> list[Candidate]: ...
+
 
 class UnknownAccessLevelError(ValueError):
     """The requested access level is not one of the configured `access_levels`."""
@@ -51,9 +53,13 @@ def allowed_levels(access_level: str, levels: list[str]) -> list[str]:
     return levels[: levels.index(access_level) + 1]
 
 
-def build_filter(access_level: str, config: RetrievalConfig) -> str:
-    """Milvus filter: latest revisions only (if configured) and the access levels the user may see."""
-    parts = [f"access_level in {json.dumps(allowed_levels(access_level, config.access_levels))}"]
+# Which chunks a search looks at: the normal text chunks, or the one summary chunk per document (M6)
+TEXT_CHUNKS, SUMMARY_CHUNKS = "chunk_index >= 0", "chunk_index == -1"
+
+
+def build_filter(access_level: str, config: RetrievalConfig, chunks: str = TEXT_CHUNKS) -> str:
+    """Milvus filter: latest revisions only (if configured), the access levels the user may see, chunk kind."""
+    parts = [f"access_level in {json.dumps(allowed_levels(access_level, config.access_levels))}", chunks]
     if config.latest_only:
         parts.insert(0, "is_latest == true")
     return " and ".join(parts)
@@ -90,6 +96,13 @@ class HybridRetriever:
         for code in codes:
             rows += [(r, EXACT_ID) for r in self._store.chunks_containing(code, k, expr)]
         return _dedupe([Candidate.from_row(row, found_by) for row, found_by in rows])
+
+    def retrieve_summaries(self, question: str, access_level: str, limit: int) -> list[Candidate]:
+        """Hybrid search over the summary chunks only (theme questions, M6)."""
+        expr = build_filter(access_level, self._config, SUMMARY_CHUNKS)
+        vector = self._embedder.embed_query(question)
+        rows = self._store.hybrid_search(vector, question, limit, expr, self._config.rrf_k)
+        return [Candidate.from_row(row, SUMMARY) for row in rows]
 
 
 def _dedupe(candidates: list[Candidate]) -> list[Candidate]:

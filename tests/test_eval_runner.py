@@ -127,7 +127,8 @@ def test_report_files_and_no_overwrite(tmp_path: Path) -> None:
     md = md1.read_text(encoding="utf-8")
     assert "**1/3**" in md  # accuracy headline
     assert "| version | 2 |" in md
-    assert "**Q01** `doc_says` **partial**" in md and "why: 5,000 cycles missing" in md
+    assert "| Routes used | search 4 |" in md
+    assert "**Q01** `doc_says` **partial** (route `search`)" in md and "why: 5,000 cycles missing" in md
     assert "Q28" not in md.split("## Not right")[1]  # correct answers are not in the to-do list
 
 
@@ -143,3 +144,4 @@ def test_next_result_stem(tmp_path: Path) -> None:
     (tmp_path / "2026-12-06.json").write_text("{}")
     (tmp_path / "2026-12-06-2.json").write_text("{}")
     assert next_result_stem(tmp_path, day).name == "2026-12-06-3"
+    assert next_result_stem(tmp_path, day, "router-on").name == "2026-12-06-router-on"

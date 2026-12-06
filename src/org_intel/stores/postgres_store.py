@@ -1,0 +1,218 @@
+"""Postgres: the structured facts extracted at ingestion (M6) and one row per document with its summary.
+
+Tables come from config (`doc_types.<type>.structured`), so a new client gets new tables with no code change.
+Every row carries the same metadata as the Milvus chunks (source, doc_no, ..., is_latest, access_level).
+
+Two ways in:
+- Ingestion writes as the normal app user (the table owner).
+- Questions run generated SQL through `run_readonly()`: a read-only transaction, switched to the role
+  `kb_reader`, with a time limit. Row-level security (RLS) on every table hides rows above the caller's
+  access level and old revisions. The rule lives in the database, so the SQL the LLM writes can't skip it.
+"""
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+
+from org_intel.config.client_config import METADATA_COLUMNS, ClientConfig, StructuredConfig
+from org_intel.config.settings import Settings
+from org_intel.ingestion.models import Document
+
+DOCUMENTS_TABLE = "documents"
+_SQL_TYPES = {"text": "text", "int": "bigint", "bool": "boolean", "month": "text", "date": "date"}
+_METADATA_SQL = {"is_latest": "boolean"}  # every other metadata column is text
+# Settings the RLS policy reads; set per transaction by run_readonly()
+_LEVELS_SETTING, _LATEST_SETTING = "kb.access_levels", "kb.latest_only"
+
+
+@dataclass(frozen=True)
+class QueryResult:
+    columns: list[str]
+    rows: list[tuple[Any, ...]]
+    truncated: bool  # more rows existed than max_rows
+
+
+class SchemaMismatchError(RuntimeError):
+    """A table exists with other columns than the config says (config changed): run ingest --rebuild."""
+
+
+class StructuredStore(Protocol):
+    def ensure_schema(self) -> None: ...
+    def file_hash_of(self, source: str) -> str | None: ...
+    def replace_document(self, doc: Document, summary: str, table: str | None, rows: list[dict[str, Any]]) -> None: ...
+    def set_latest(self, doc_no: str, latest_source: str) -> int: ...
+    def count(self, table: str) -> int: ...
+
+
+class PostgresStore:
+    def __init__(self, conninfo: str, schema: str, reader_role: str, config: ClientConfig) -> None:
+        self._conninfo = conninfo
+        self._schema = schema
+        self._reader = reader_role
+        self._tables: dict[str, StructuredConfig] = {s.table: s for s in config.structured_types().values()}
+
+    # ---------- schema ----------
+
+    def ensure_schema(self) -> None:
+        """Create the schema, tables, reader role and RLS policies if missing (safe to run every time)."""
+        with self._connect() as conn:
+            conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(self._id(self._schema)))
+            self._create_reader(conn)  # before the tables: their policies name the role
+            self._create_table(conn, DOCUMENTS_TABLE, {"title": "text", "file_hash": "text", "summary": "text"})
+            for name, cfg in self._tables.items():
+                self._create_table(conn, name, {c: _SQL_TYPES[col.type] for c, col in cfg.columns.items()})
+            conn.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA {} TO {}").format(
+                self._id(self._schema), self._id(self._reader)))
+
+    def drop(self) -> None:
+        """Delete everything this store holds (ingest --rebuild)."""
+        with self._connect() as conn:
+            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(self._id(self._schema)))
+
+    def _create_table(self, conn: psycopg.Connection, name: str, columns: dict[str, str]) -> None:
+        all_columns = {c: _METADATA_SQL.get(c, "text") for c in METADATA_COLUMNS} | columns
+        definitions = [sql.SQL("{} {}").format(sql.Identifier(c), sql.SQL(t)) for c, t in all_columns.items()]
+        if name == DOCUMENTS_TABLE:
+            definitions[0] = sql.SQL("source text PRIMARY KEY")
+        conn.execute(sql.SQL("CREATE TABLE IF NOT EXISTS {} ({})").format(self._table(name), sql.SQL(", ").join(definitions)))
+        self._check_columns(conn, name, list(all_columns))
+        conn.execute(sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(self._table(name)))
+        conn.execute(sql.SQL("DROP POLICY IF EXISTS kb_read ON {}").format(self._table(name)))
+        conn.execute(sql.SQL(
+            "CREATE POLICY kb_read ON {table} FOR SELECT TO {role} USING ("
+            "access_level = ANY (string_to_array(current_setting({levels}, true), ',')) "
+            "AND (is_latest OR current_setting({latest}, true) = 'off'))"
+        ).format(table=self._table(name), role=self._id(self._reader),
+                 levels=sql.Literal(_LEVELS_SETTING), latest=sql.Literal(_LATEST_SETTING)))
+
+    def _check_columns(self, conn: psycopg.Connection, name: str, expected: list[str]) -> None:
+        found = [r[0] for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = %s AND table_name = %s "
+            "ORDER BY ordinal_position", (self._schema, name))]
+        if found != expected:
+            raise SchemaMismatchError(f"table {self._schema}.{name} has columns {found}, config says {expected}: "
+                                      "run ./dev.ps1 ingest --rebuild")
+
+    def _create_reader(self, conn: psycopg.Connection) -> None:
+        exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (self._reader,)).fetchone()
+        if not exists:
+            conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(self._id(self._reader)))
+        conn.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(self._id(self._reader)))
+        conn.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(self._id(self._schema), self._id(self._reader)))
+
+    # ---------- ingestion (as the table owner) ----------
+
+    def file_hash_of(self, source: str) -> str | None:
+        with self._connect() as conn:
+            row = conn.execute(sql.SQL("SELECT file_hash FROM {} WHERE source = %s").format(self._table(DOCUMENTS_TABLE)),
+                               (source,)).fetchone()
+        return row[0] if row else None
+
+    def replace_document(self, doc: Document, summary: str, table: str | None, rows: list[dict[str, Any]]) -> None:
+        """Delete everything stored for this file, then write its document row and its fact rows (one transaction)."""
+        meta = _metadata(doc)
+        with self._connect() as conn:
+            for name in [DOCUMENTS_TABLE, *self._tables]:
+                conn.execute(sql.SQL("DELETE FROM {} WHERE source = %s").format(self._table(name)), (doc.source,))
+            self._insert(conn, DOCUMENTS_TABLE, [meta | {"title": doc.title, "file_hash": doc.file_hash, "summary": summary}])
+            if table and rows:
+                columns = list(self._tables[table].columns)
+                self._insert(conn, table, [meta | {c: row.get(c) for c in columns} for row in rows])
+
+    def _insert(self, conn: psycopg.Connection, table: str, rows: list[dict[str, Any]]) -> None:
+        columns = list(rows[0])
+        statement = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+            self._table(table), sql.SQL(", ").join(map(sql.Identifier, columns)),
+            sql.SQL(", ").join(sql.Placeholder() * len(columns)))
+        with conn.cursor() as cur:
+            cur.executemany(statement, [tuple(r[c] for c in columns) for r in rows])
+
+    def set_latest(self, doc_no: str, latest_source: str) -> int:
+        """Flag `latest_source` as the latest revision of doc_no, the others not. Returns rows changed."""
+        changed = 0
+        with self._connect() as conn:
+            for name in [DOCUMENTS_TABLE, *self._tables]:
+                cur = conn.execute(sql.SQL(
+                    "UPDATE {} SET is_latest = (source = %s) WHERE doc_no = %s AND is_latest IS DISTINCT FROM (source = %s)"
+                ).format(self._table(name)), (latest_source, doc_no, latest_source))
+                changed += cur.rowcount
+        return changed
+
+    def count(self, table: str) -> int:
+        with self._connect() as conn:
+            return conn.execute(sql.SQL("SELECT count(*) FROM {}").format(self._table(table))).fetchone()[0]
+
+    # ---------- question time (as kb_reader, read-only, RLS applies) ----------
+
+    def run_readonly(self, query: str, access_levels: list[str], latest_only: bool, timeout_ms: int,
+                     max_rows: int) -> QueryResult:
+        """Run one SELECT as the reader role. Postgres hides rows the caller may not see."""
+        with self._connect(read_only=True) as conn, conn.cursor() as cur:
+            self._enter_reader(cur, access_levels, latest_only, timeout_ms)
+            cur.execute(query, prepare=False)
+            columns = [d.name for d in cur.description or []]
+            rows = cur.fetchmany(max_rows + 1)
+        return QueryResult(columns, [tuple(r) for r in rows[:max_rows]], len(rows) > max_rows)
+
+    def distinct_values(self, table: str, column: str, access_levels: list[str], latest_only: bool,
+                        limit: int) -> list[str]:
+        """Real values of a text column the caller may see (shown to the SQL writer so its WHERE matches)."""
+        query = sql.SQL("SELECT DISTINCT {col} FROM {table} WHERE {col} IS NOT NULL ORDER BY 1 LIMIT {limit}").format(
+            col=sql.Identifier(column), table=sql.Identifier(table), limit=sql.Literal(limit))
+        with self._connect(read_only=True) as conn, conn.cursor() as cur:
+            self._enter_reader(cur, access_levels, latest_only, timeout_ms=5000)
+            cur.execute(query)
+            return [str(r[0]) for r in cur.fetchall()]
+
+    def describe_sources(self, sources: list[str], access_levels: list[str], latest_only: bool) -> list[dict[str, str]]:
+        """Document details for the files a query result names, in the same order; files the caller may not
+        see (or that don't exist) are left out."""
+        with self._connect(read_only=True) as conn, conn.cursor() as cur:
+            self._enter_reader(cur, access_levels, latest_only, timeout_ms=5000)
+            cur.execute(sql.SQL("SELECT source, doc_no, version, title, summary FROM {} WHERE source = ANY(%s)").format(
+                sql.Identifier(DOCUMENTS_TABLE)), (sources,))
+            found = {r[0]: {"source": r[0], "doc_no": r[1], "version": r[2], "title": r[3], "summary": r[4] or ""}
+                     for r in cur.fetchall()}
+        return [found[s] for s in sources if s in found]
+
+    def tables(self) -> dict[str, StructuredConfig]:
+        return dict(self._tables)
+
+    def _enter_reader(self, cur: psycopg.Cursor, access_levels: list[str], latest_only: bool, timeout_ms: int) -> None:
+        cur.execute(sql.SQL("SET LOCAL ROLE {}").format(self._id(self._reader)))
+        cur.execute("SELECT set_config(%s, %s, true), set_config(%s, %s, true), "
+                    "set_config('statement_timeout', %s, true), set_config('search_path', %s, true)",
+                    (_LEVELS_SETTING, ",".join(access_levels), _LATEST_SETTING, "on" if latest_only else "off",
+                     str(timeout_ms), self._schema))
+
+    # ---------- helpers ----------
+
+    def _connect(self, read_only: bool = False) -> psycopg.Connection:
+        conn = psycopg.connect(self._conninfo)
+        conn.read_only = read_only  # read-only: Postgres refuses any write in the transaction
+        return conn
+
+    def _table(self, name: str) -> sql.Composed:
+        return sql.SQL("{}.{}").format(self._id(self._schema), sql.Identifier(name))
+
+    @staticmethod
+    def _id(name: str) -> sql.Identifier:
+        return sql.Identifier(name)
+
+
+def _metadata(doc: Document) -> dict[str, Any]:
+    return {c: getattr(doc, c) for c in METADATA_COLUMNS}
+
+
+def build_postgres_store(settings: Settings, config: ClientConfig) -> PostgresStore:
+    return PostgresStore(postgres_conninfo(settings), settings.postgres_schema, settings.postgres_reader_role, config)
+
+
+def postgres_conninfo(settings: Settings) -> str:
+    """Connection string from Settings (only used to connect; never printed or logged)."""
+    return make_conninfo(
+        host=settings.postgres_host, port=settings.postgres_port, dbname=settings.postgres_db,
+        user=settings.postgres_user, password=settings.postgres_password.get_secret_value())
