@@ -102,4 +102,4 @@ evaluation:
   k: 5                          # Recall@k
   access_level: confidential    # golden questions assume every document can be found
   judge_model: llm              # llm | llm_light: which model grades the answers
-  judge_max_tokens: 2048        # includes the judge's hidden reasoning
+  judge_max_tokens: 4096        # includes the judge's hidden reasoning (2048 ran out on long answers: M6)

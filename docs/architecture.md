@@ -68,7 +68,17 @@ client: acme-manufacturing
 doc_types:
   sop:       { match: "SOP-*",  chunker: by_heading, max_tokens: 800 }
   spec:      { match: "*spec*", chunker: key_value,  keyword_boost: true }
-  qc_report: { match: "QC-*",   tables_to_sql: true, extract_fields: [defect_type, machine_id, date, count] }
-  contract:  { match: "CTR-*",  extract_attributes: [has_renewal_clause, has_warranty_clause] }
+  qc_report:
+    match: "QC-*"
+    structured:            # facts -> a Postgres table (M6); the LLM fills the typed columns at ingestion
+      table: defects
+      rows: many
+      columns: { period: {type: month}, machine: {type: text}, defect_type: {type: text}, defect_count: {type: int} }
+  contract:
+    match: "CTR-*"
+    structured:
+      table: contracts
+      rows: one
+      columns: { supplier: {type: text}, has_warranty_clause: {type: bool}, warranty_months: {type: int} }
 metadata: [department, doc_type, date, version, is_latest, access_level]
 ```

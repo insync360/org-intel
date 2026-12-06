@@ -48,9 +48,11 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 - Done when: one full run completes; owner can read the scorecard
 
 ## M6 — Structured extraction + summaries
-- [ ] At ingestion: extracted fields + yes/no attributes → Postgres; one summary per document → Milvus
-- [ ] Route: numbers / negation / trend questions → text-to-SQL; theme questions → summaries
+- [x] At ingestion: extracted fields + yes/no attributes → Postgres; one summary per document → Milvus
+- [x] Route: numbers / negation / trend questions → text-to-SQL; theme questions → summaries
 - Done when: scorecard improves on `numbers`, `negation`, `global_summary`
+  - Result 2026-12-06 (router off → on, same data): numbers 5/8 → 7/8 ✓, negation 2/6 → 6/6 ✓,
+    global_summary 4/5 → 3/5 ✗ (Q44 real slip, Q22 judge failure). See `docs/explain/M6.md`, "Next steps"
 
 ## M7 — Simple UI
 - [ ] Streamlit page: ask a question, see answer, citations and which route was used

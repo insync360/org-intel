@@ -8,11 +8,12 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 |---|---|
 | M0 Skeleton | Done. Verified on Docker Desktop: all three databases healthy, integration tests pass. MinIO removed (see below) |
 | M1 NVIDIA clients | Done. Verified 5/5 models working + second run served from cache |
-| M2 Synthetic dataset | Done. 22 PDFs + `eval/golden.yaml` (40 questions). Owner review of 5 docs / 10 questions pending |
+| M2 Synthetic dataset | Done. 22 PDFs + `eval/golden.yaml` (40 questions). Owner review of 5 docs / 10 questions pending. M6 grew it to 32 PDFs / 47 questions (Q01–Q40 frozen) |
 | M3 Ingestion v1 | Done. 22 samples → 92 chunks with NVIDIA embeddings (2048 dims) in 56 s; re-run skips all 22 with 0 API calls; only SOP-QA-001 Rev 1 and SPEC-HX-4421 Rev A are not latest |
 | M4 Query v1 | Done. `/ask` + `./dev.ps1 ask`: answers cite doc/revision/page; all 5 unanswerable golden questions declined; right source in top 5 for 35/35 answerable. Owner: ask 10 questions by hand |
 | M5 Evaluation | Done. `./dev.ps1 eval` → `eval/results/<date>.md`. Baseline 2026-12-06: 25/35 correct, 0 wrong, 4 false declines (visual ×2, negation, multi-hop), 5/5 correct declines |
-| M6 Structured extraction + summaries | **Next.** Goal: better scores on numbers, negation, global_summary (compare with the M5 baseline) |
+| M6 Structured extraction + summaries | Done (2 of 3 goals). Facts → Postgres (55/55 defect rows, 8/8 contracts exact), summaries, router sql/summary/search with fallback. Router off → on: 25/42 → 30/42; numbers 5/8 → 7/8, negation 2/6 → 6/6, global_summary 4/5 → 3/5 (open: Q44 answer slip, Q22 judge) |
+| M7 Simple UI | **Next** (or first the M6 "Next steps" in `docs/explain/M6.md`) |
 
 ## Decisions made so far (and why)
 - **Shortcuts:** `dev.ps1` (PowerShell), not a Makefile: the owner is on Windows.
@@ -32,6 +33,12 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 - **Nemotron 3.5 reasoning:** hidden reasoning comes back in `reasoning_content` and counts toward `max_tokens`, so `answer.max_tokens` is 2048.
 - **Access level** is a request field in the demo; production must take it from SSO.
 - **Evaluation:** judged by the same LLM (`evaluation.judge_model`); answers + judge at temperature 0 and cached, so re-runs are identical. Commit each new scorecard with the change it measures.
+- **M6 data:** Jan–Jun 2026 QC reports + 4 contracts added; Q01–Q40 are frozen (fingerprint test), new questions start at Q41
+  and must need more documents than `top_n`.
+- **M6 SQL safety:** guard (one SELECT) + read-only transaction + timeout + row-level security as role `kb_reader`
+  (no-login role, no new secret). Production: connect with a non-superuser login role.
+- **M6 evaluation:** compare router off vs on on the same data (`--router`, `eval-compare`). Judge budget raised to 4096
+  tokens because 2048 ran out on long answers; one judge failure remains (Q22).
 - **Claude Code permissions:** `.claude/settings.json` blocks reading `.env` but allows `.env.example`.
 
 ## Owner to-do
@@ -39,6 +46,7 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 2. Ask 10 questions by hand (`docs/explain/M4.md`, "Your task").
 3. Read the M5 scorecard; check 3 "Not right" items against the PDFs (`docs/explain/M5.md`).
 4. Review M2 output (see `docs/explain/M2.md`, "Your task").
+5. Decide on the M6 "Next steps" (Q44, Q22 judge, Q41, Q18) before or after M7 (`docs/explain/M6.md`).
 
 ## Setting up a new laptop
 ```powershell
@@ -48,5 +56,6 @@ copy .env.example .env      # then fill in the NVIDIA key and passwords
 ./dev.ps1 install
 ./dev.ps1 samples           # data/ is not in git: regenerate the PDFs
 ./dev.ps1 test
+./dev.ps1 up; ./dev.ps1 ingest    # ~7 min first time (summaries + facts + embeddings)
 ```
-Then open Claude Code in the folder and say: "Read docs/HANDOFF.md. Plan M6."
+Then open Claude Code in the folder and say: "Read docs/HANDOFF.md. Plan M7."
