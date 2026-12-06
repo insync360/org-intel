@@ -13,7 +13,8 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M4 Query v1 | Done. `/ask` + `./dev.ps1 ask`: answers cite doc/revision/page; all 5 unanswerable golden questions declined; right source in top 5 for 35/35 answerable. Owner: ask 10 questions by hand |
 | M5 Evaluation | Done. `./dev.ps1 eval` → `eval/results/<date>.md`. Baseline 2026-12-06: 25/35 correct, 0 wrong, 4 false declines (visual ×2, negation, multi-hop), 5/5 correct declines |
 | M6 Structured extraction + summaries | Done. Facts → Postgres (55/55 defect rows, 8/8 contracts exact), summaries, router sql/summary/search with fallback. Router off → on (round 2): 25/42 → 32/42; numbers 5/8 → 8/8, negation 2/6 → 5/6, global_summary 4/5 → 5/5. Open: Q27 regression (partial), Q18 partial |
-| M7 Simple UI | **Next** |
+| M7 Simple UI | Done. Streamlit page (`./dev.ps1 ui`, http://localhost:8501) talks to `POST /ask`: answer, sources, route, SQL + rows, access-level switch. Checked in Chrome. Owner: record demo video |
+| Next | Pick from "Later" in `docs/plan.md` (e.g. graph + entity resolution, agent router) |
 
 ## Decisions made so far (and why)
 - **Shortcuts:** `dev.ps1` (PowerShell), not a Makefile: the owner is on Windows.
@@ -39,6 +40,8 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
   (no-login role, no new secret). Production: connect with a non-superuser login role.
 - **M6 evaluation:** compare router off vs on on the same data (`--router`, `eval-compare`). Judge budget raised to 4096
   tokens because 2048 ran out on long answers; one judge failure remains (Q22).
+- **M7 UI:** thin Streamlit client of `/ask` (no engine access, no DB passwords); `API_URL` + `API_KEY` via `UiSettings`.
+  Display logic in `ui/view.py` (no Streamlit) so it is unit-tested; the page itself is tested headless with `AppTest`.
 - **Claude Code permissions:** `.claude/settings.json` blocks reading `.env` but allows `.env.example`.
 
 ## Owner to-do
@@ -46,7 +49,8 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 2. Ask 10 questions by hand (`docs/explain/M4.md`, "Your task").
 3. Read the M5 scorecard; check 3 "Not right" items against the PDFs (`docs/explain/M5.md`).
 4. Review M2 output (see `docs/explain/M2.md`, "Your task").
-5. Decide whether to chase the Q27/Q18 "context fact" gap (`docs/explain/M6.md`, "Round 2") before or after M7.
+5. Decide whether to chase the Q27/Q18 "context fact" gap (`docs/explain/M6.md`, "Round 2").
+6. Record the first demo video (script in `docs/explain/M7.md`).
 
 ## Setting up a new laptop
 ```powershell
@@ -58,4 +62,4 @@ copy .env.example .env      # then fill in the NVIDIA key and passwords
 ./dev.ps1 test
 ./dev.ps1 up; ./dev.ps1 ingest    # ~7 min first time (summaries + facts + embeddings)
 ```
-Then open Claude Code in the folder and say: "Read docs/HANDOFF.md. Plan M7."
+Then open Claude Code in the folder and say: "Read docs/HANDOFF.md." and name the next milestone.

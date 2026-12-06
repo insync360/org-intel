@@ -11,6 +11,7 @@
 #   ask       ask a question: ./dev.ps1 ask "What is the torque for HX-4421?" [--access confidential]
 #   eval      run the golden questions -> eval/results/  [--ids Q01,Q17] [--no-judge] [--router on|off]
 #   eval-compare  compare two runs: ./dev.ps1 eval-compare <before.json> <after.json>
+#   ui        the demo web page on http://localhost:8501 (start the API with 'run' in another terminal)
 
 param(
     [Parameter(Position = 0)][string]$Command = "help",
@@ -22,7 +23,7 @@ Set-Location $PSScriptRoot
 $Py = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 
 switch ($Command) {
-    "install"  { python -m venv .venv; & $Py -m pip install --upgrade pip; & $Py -m pip install -e ".[dev]" }
+    "install"  { python -m venv .venv; & $Py -m pip install --upgrade pip; & $Py -m pip install -e ".[dev,ui]" }
     "up"       { docker compose up -d --wait }
     "down"     { docker compose down }
     "run"      { & $Py -m uvicorn org_intel.api.app:app --reload --port 8000 }
@@ -34,6 +35,7 @@ switch ($Command) {
     "ask"      { & $Py scripts\ask.py @Rest }
     "eval"     { & $Py scripts\evaluate.py @Rest }
     "eval-compare" { & $Py scripts\compare_runs.py @Rest }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 13 }
+    "ui"       { & $Py -m streamlit run src\org_intel\ui\app.py --server.headless true --browser.gatherUsageStats false @Rest }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 14 }
 }
 exit $LASTEXITCODE

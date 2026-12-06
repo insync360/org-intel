@@ -30,3 +30,18 @@ def test_typo_gives_clear_error(tmp_path: Path) -> None:
 def test_missing_file_gives_clear_error(tmp_path: Path) -> None:
     with pytest.raises(ClientConfigError, match="not found"):
         load_client_config(tmp_path / "nope.yaml")
+
+
+@pytest.mark.parametrize("name", ["client.yaml", "client.example.yaml"])
+def test_ui_section_loads(name: str) -> None:
+    ui = load_client_config(ROOT / "config" / name).ui
+    assert ui.request_timeout_s > 0
+    assert ui.example_questions, "the demo page needs example questions"
+
+
+def test_ui_timeout_must_be_positive(tmp_path: Path) -> None:
+    text = (ROOT / "config" / "client.yaml").read_text(encoding="utf-8")
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(text.replace("request_timeout_s: 120", "request_timeout_s: 0"), encoding="utf-8")
+    with pytest.raises(ClientConfigError, match="request_timeout_s"):
+        load_client_config(bad)

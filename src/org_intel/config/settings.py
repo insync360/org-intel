@@ -85,3 +85,17 @@ class NvidiaSettings(BaseSettings):
 @lru_cache
 def get_nvidia_settings() -> NvidiaSettings:
     return NvidiaSettings()
+
+
+class UiSettings(BaseSettings):
+    """Settings for the demo web page (M7). Kept separate: the page needs no database passwords."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    api_url: str = "http://localhost:8000"  # where the page sends questions (POST /ask)
+    api_key: SecretStr | None = None  # sent as X-API-Key; never shown on the page
+    client_config_path: Path = Path("config/client.yaml")
+
+
+def get_ui_settings() -> UiSettings:
+    return UiSettings()

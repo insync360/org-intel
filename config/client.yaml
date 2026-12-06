@@ -104,3 +104,14 @@ evaluation:
   judge_model: llm              # llm | llm_light: which model grades the answers
   judge_max_tokens: 4096        # includes the judge's hidden reasoning (2048 ran out on long answers: M6)
   judge_retry_max_tokens: 8192  # unreadable judge reply (out of tokens while reasoning): one retry with this budget
+
+ui:                      # M7: the demo web page (./dev.ps1 ui); it calls POST /ask on API_URL
+  title: "org-intel: ask the company documents"
+  request_timeout_s: 120          # first question also loads the models' clients; later ones take 2-20 s
+  history_size: 10                # earlier questions shown under the answer
+  example_questions:
+    - { text: "What is the tie-bolt torque for HX-4421?", shows: "search" }
+    - { text: "Which supplier contracts do not give at least 24 months of warranty?", shows: "sql (try it as internal too)" }
+    - { text: "What was the total number of defects from January to June 2026?", shows: "sql over 6 reports" }
+    - { text: "What were the main quality issues in Q3 2026?", shows: "summaries / search" }
+    - { text: "What is the welding current for WELD-05?", shows: "declines: unknown code" }

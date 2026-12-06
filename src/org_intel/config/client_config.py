@@ -126,6 +126,20 @@ class EvaluationConfig(_Strict):
     judge_retry_max_tokens: int | None = Field(default=None, gt=0)  # one retry when the judge's reply is unreadable
 
 
+class ExampleQuestion(_Strict):
+    text: str = Field(min_length=3)
+    shows: str  # what the example demonstrates, e.g. "sql route" or "declines"
+
+
+class UiConfig(_Strict):
+    """The demo web page (M7). It talks to the API, never to the engine directly."""
+
+    title: str
+    request_timeout_s: float = Field(gt=0)  # one answer can take ~20 s (router + SQL + answer)
+    history_size: int = Field(ge=0)  # earlier questions kept on the page
+    example_questions: list[ExampleQuestion] = []
+
+
 class ClientConfig(_Strict):
     client: str
     department_default: str
@@ -137,6 +151,7 @@ class ClientConfig(_Strict):
     enrichment: EnrichmentConfig
     routing: RoutingConfig
     evaluation: EvaluationConfig
+    ui: UiConfig
 
     @model_validator(mode="after")
     def _eval_level_is_known(self) -> "ClientConfig":

@@ -56,9 +56,10 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
     One regression on Q01–Q40 (Q27 correct → partial). See `docs/explain/M6.md`, "Round 2"
 
 ## M7 — Simple UI
-- [ ] Streamlit page: ask a question, see answer, citations and which route was used
+- [x] Streamlit page: ask a question, see answer, citations and which route was used
 - Owner: record the first demo video
 - Done when: the full flow works end to end from the UI
+  - Done 2026-12-06: checked in Chrome against the live API (search, SQL, access-level decline, unknown code). See `docs/explain/M7.md`
 
 ## Later (follows the learning weeks)
 Graph + entity resolution (Neo4j) · agent router + decomposition · NeMo Retriever extractor swap · Guardrails · scale ladder · Docker deploy to Oracle Cloud free VM · monitoring
