@@ -3,6 +3,9 @@
 M6 adds an optional enrichment step per document: a summary (stored as one extra "summary chunk" with
 chunk_index -1, and in Postgres) and structured facts (rows in a Postgres table, per the doc type's config).
 
+M8 reports progress: an optional `on_stage(stage, status, detail)` callback hears about the 7 stages
+(extract, classify, chunk, facts, summary, embed, store) as they happen, so an upload page can show them live.
+
 Stores, embedder and LLM steps come in as parameters (small Protocols), so unit tests run with fakes:
 no Milvus, no Postgres, no network. The real wiring is in `scripts/ingest.py`.
 """
@@ -10,7 +13,7 @@ no Milvus, no Postgres, no network. The real wiring is in `scripts/ingest.py`.
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from org_intel.clients.base import Embedder
 from org_intel.config.client_config import ClientConfig, StructuredConfig
@@ -25,6 +28,39 @@ from org_intel.stores.postgres_store import StructuredStore
 SUMMARY_CHUNK_INDEX = -1  # the summary chunk of a document; normal chunks are 0, 1, 2 ...
 
 INGESTED, SKIPPED, EMPTY = "ingested", "skipped", "empty"
+
+# M8: the stages an upload page shows, in order, and their states
+STAGES = ("extract", "classify", "chunk", "facts", "summary", "embed", "store")
+WAITING, RUNNING, DONE, STAGE_SKIPPED, FAILED = "waiting", "running", "done", "skipped", "failed"
+StageCallback = Callable[[str, str, str], None]  # (stage, status, detail)
+
+
+class StageReporter:
+    """Tells `on_stage` what happens; remembers the running stage so a crash can be blamed on it."""
+
+    def __init__(self, on_stage: StageCallback | None) -> None:
+        self._on_stage = on_stage
+        self.current: str | None = None
+
+    def start(self, stage: str, detail: str = "") -> None:
+        self.current = stage
+        self._send(stage, RUNNING, detail)
+
+    def done(self, stage: str, detail: str = "") -> None:
+        self.current = None
+        self._send(stage, DONE, detail)
+
+    def skip(self, stages: tuple[str, ...] | list[str], detail: str) -> None:
+        for stage in stages:
+            self._send(stage, STAGE_SKIPPED, detail)
+
+    def fail(self, stage: str, detail: str) -> None:
+        self.current = None
+        self._send(stage, FAILED, detail)
+
+    def _send(self, stage: str, status: str, detail: str) -> None:
+        if self._on_stage:
+            self._on_stage(stage, status, detail)
 
 
 @dataclass(frozen=True)
@@ -95,33 +131,81 @@ def _already_stored(path: Path, store: ChunkStore, enrichment: Enrichment | None
     return enrichment is None or enrichment.store.file_hash_of(path.name) == file_hash
 
 
+def header_text(doc: Document) -> str:
+    """What was read from the document header, in words (the upload page's classify detail)."""
+    parts = [f"Doc No {doc.doc_no or '?'}", f"revision {doc.version or '?'}", f"effective {doc.date or '?'}",
+             doc.access_level or "no classification", f"type {doc.doc_type}", f"department {doc.department}"]
+    return ", ".join(parts)
+
+
 def ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: Embedder,
-                enrichment: Enrichment | None = None) -> FileResult:
-    """Ingest one file, unless every store already holds this exact version of it."""
+                enrichment: Enrichment | None = None, on_stage: StageCallback | None = None) -> FileResult:
+    """Ingest one file, unless every store already holds this exact version of it.
+
+    Stage order (M8): extract, classify, chunk, facts, summary, embed, store. Facts are *extracted* before
+    embedding but still *written* last: Postgres's file hash means "this file is complete in both stores".
+    """
+    report = StageReporter(on_stage)
+    try:
+        return _ingest_file(path, config, store, embedder, enrichment, report)
+    except Exception as exc:
+        if report.current:
+            report.fail(report.current, f"{type(exc).__name__}: {exc}"[:300])
+        raise
+
+
+def _ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: Embedder,
+                 enrichment: Enrichment | None, report: StageReporter) -> FileResult:
     if _already_stored(path, store, enrichment):
+        report.skip(STAGES, "already stored: same file, same content")
         return FileResult(path.name, classify(path.name, config), SKIPPED)
 
-    doc = enrich(get_extractor(path).extract(path), config)
-    chunker = get_chunker(config.doc_types[doc.doc_type], config.ingestion)
-    chunks = chunker.chunk(doc)
+    report.start("extract")
+    raw = get_extractor(path).extract(path)
+    report.done("extract", f"{len(raw.pages)} pages, {sum(len(p.text) for p in raw.pages)} characters")
+
+    report.start("classify")
+    doc = enrich(raw, config)
+    report.done("classify", header_text(doc))
+
+    report.start("chunk")
+    chunks = get_chunker(config.doc_types[doc.doc_type], config.ingestion).chunk(doc)
     if not chunks:
+        report.fail("chunk", "no text found (scanned image? needs an OCR extractor)")
+        report.skip(STAGES[STAGES.index("chunk") + 1:], "not reached")
         return FileResult(doc.source, doc.doc_type, EMPTY, doc_no=doc.doc_no)
+    report.done("chunk", f"{len(chunks)} passages")
+
+    structured = config.doc_types[doc.doc_type].structured
+    extraction = Extraction("", [])
+    if enrichment and structured:
+        report.start("facts", f"writing the {structured.table} table")
+        extraction = enrichment.extractor.extract(doc, structured)
+        dropped = f"; {len(extraction.dropped)} values refused by the checks" if extraction.dropped else ""
+        report.done("facts", f"{len(extraction.rows)} {structured.table} rows{dropped}")
+    else:
+        report.skip(["facts"], "no fact table for this document type" if enrichment else "enrichment off")
 
     summary = ""
     if enrichment and enrichment.summarizer:
+        report.start("summary")
         summary = enrichment.summarizer.summarise(doc)
         if summary:
             chunks = [*chunks, summary_chunk(doc, summary)]
+        report.done("summary", f"{len(summary.split())} words" if summary else "no summary returned")
+    else:
+        report.skip(["summary"], "summaries off")
 
+    report.start("embed")
     vectors = embedder.embed_documents([c.text for c in chunks])  # cached + 429 retry (M1)
-    store.replace_document(doc.source, chunks, vectors)
+    report.done("embed", f"{len(vectors)} vectors")
 
-    extraction = Extraction("", [])
+    report.start("store")
+    store.replace_document(doc.source, chunks, vectors)
     if enrichment:  # Postgres last: its hash means "this file is complete in both stores"
-        structured = config.doc_types[doc.doc_type].structured
-        if structured:
-            extraction = enrichment.extractor.extract(doc, structured)
         enrichment.store.replace_document(doc, summary, structured.table if structured else None, extraction.rows)
+    where = "search index and facts database" if enrichment else "search index"
+    report.done("store", f"{len(chunks)} passages in the {where}")
     return FileResult(doc.source, doc.doc_type, INGESTED, len(chunks), doc.doc_no, len(extraction.rows),
                       tuple(extraction.dropped), bool(summary))
 
@@ -137,6 +221,25 @@ def refresh_latest(doc_nos: set[str], store: ChunkStore, structured: StructuredS
             if structured:
                 structured.set_latest(doc_no, latest)
     return changed
+
+
+def ingest_one(path: Path, config: ClientConfig, store: ChunkStore, embedder: Embedder,
+               enrichment: Enrichment | None = None, on_stage: StageCallback | None = None) -> FileResult:
+    """One file (an upload, M8): ingest it, then re-check which revision of its document is the latest."""
+    if enrichment:
+        enrichment.store.ensure_schema()
+    result = ingest_file(path, config, store, embedder, enrichment, on_stage)
+    if result.status == INGESTED:
+        refresh_latest({result.doc_no}, store, enrichment.store if enrichment else None)
+        revisions = [Revision(r["source"], result.doc_no, r["date"], r["version"])
+                     for r in store.revisions(result.doc_no)]
+        is_latest = latest_sources(revisions).get(result.doc_no) == result.source
+        others = len(revisions) - 1
+        note = "the latest revision" if is_latest else "an older revision: a newer one is already stored"
+        if others > 0:
+            note += f"; {others} other revision(s) of {result.doc_no} on file"
+        StageReporter(on_stage).done("store", f"{result.chunks} passages stored; {note}")
+    return result
 
 
 def ingest_folder(folder: Path, config: ClientConfig, store: ChunkStore, embedder: Embedder,

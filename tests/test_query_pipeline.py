@@ -228,7 +228,7 @@ class FakeSql:
         self.outcome = outcome
         self.levels: list[list[str]] = []
 
-    def answer(self, question: str, levels: list[str]) -> SqlOutcome:
+    def answer(self, question: str, levels: list[str], trace=None) -> SqlOutcome:
         self.levels.append(levels)
         return self.outcome
 
@@ -363,3 +363,76 @@ def test_unknown_code_check_runs_on_the_rewritten_question(config: ClientConfig)
     assert (a.found, a.declined_reason) == (False, UNKNOWN_ID)
     assert a.question == "And for HX-4471?" and a.rewritten_question.endswith("HX-4471?")
     assert retriever.calls == []
+
+
+# --- M8: the live trace -------------------------------------------------------------------------------
+
+def _traced(p, *args, **kwargs):
+    from org_intel.query.trace import RecordingTrace
+    trace = RecordingTrace()
+    answer = p.ask(*args, trace=trace, **kwargs)
+    return answer, trace
+
+
+def test_trace_of_a_search_answer(config: ClientConfig) -> None:
+    p, _, _ = _pipeline(config, [_cand(0, "Torque for tie-bolts 52 Nm"), _cand(1)], scores=[-1.0, -2.0])
+    a, trace = _traced(p, "What is the tie-bolt torque for HX-4421?")
+    assert trace.steps == ["understood", "routed", "passages_found", "reranked", "answered"]
+    assert trace.last("understood")["access_level"] == "internal"
+    assert trace.last("routed")["route"] == SEARCH and trace.last("routed")["codes"] == ["HX-4421"]
+    assert trace.last("passages_found") == {"count": 2, "found_by": {"hybrid": 2}, "kind": "chunks"}
+    reranked = trace.last("reranked")
+    assert reranked["best_score"] == -1.0 and reranked["passed"] is True and reranked["threshold"] == -3.0
+    assert trace.last("answered")["answer"] == a.to_dict()  # the stream's last event IS the /ask answer
+    assert all(e.elapsed_ms >= 0 for e in trace.events)
+
+
+def test_trace_of_an_sql_answer(config: ClientConfig) -> None:
+    p, _, _, _ = _routed(config, SQL)
+    a, trace = _traced(p, "Does the Lakeside contract include a warranty?", "confidential")
+    assert trace.steps == ["understood", "routed", "answered"]  # the fake SQL route emits its own steps
+    assert trace.last("answered")["route"] == SQL
+
+
+def test_trace_of_sql_falling_back_to_search(config: ClientConfig) -> None:
+    p, _, _, _ = _routed(config, SQL, sql_outcome=SqlOutcome(None, reason=NO_ROWS))
+    _, trace = _traced(p, "Which contracts have no warranty clause?")
+    assert trace.steps == ["understood", "routed", "fallback", "passages_found", "reranked", "answered"]
+    assert trace.last("fallback") == {"from_route": SQL, "reason": NO_ROWS, "to_route": SEARCH}
+
+
+def test_trace_of_summary_falling_back(config: ClientConfig) -> None:
+    p, _, _, _ = _routed(config, SUMMARY, summaries=[])
+    _, trace = _traced(p, "Main issues?")
+    assert trace.steps == ["understood", "routed", "passages_found", "fallback", "passages_found", "reranked", "answered"]
+    assert trace.events[2].detail["kind"] == "summaries" and trace.events[4].detail["kind"] == "chunks"
+
+
+def test_trace_of_an_unknown_code(config: ClientConfig) -> None:
+    p, _, _ = _pipeline(config, [_cand(0)], [-1.0])
+    a, trace = _traced(p, "What is the tie-bolt torque for HX-4471?")
+    assert trace.steps == ["understood", "declined"]
+    assert trace.last("declined")["reason"] == UNKNOWN_ID and trace.last("declined")["answer"] == a.to_dict()
+
+
+def test_trace_of_a_low_score_decline(config: ClientConfig) -> None:
+    p, _, _ = _pipeline(config, [_cand(0)], [-3.5])
+    _, trace = _traced(p, "What warranty is in the Rheinmetall contract?")
+    assert trace.steps[-2:] == ["reranked", "declined"] and trace.last("reranked")["passed"] is False
+
+
+def test_trace_of_a_follow_up(config: ClientConfig) -> None:
+    from org_intel.query.rewriter import Turn
+    p, _ = _memory_pipeline(config, FakeRewriter("What is the tie-bolt torque for HX-4421?"))
+    _, trace = _traced(p, "And its torque?", history=[Turn("Tell me about HX-4421", "A heat exchanger.")])
+    assert trace.steps[:2] == ["understood", "rewritten"]
+    assert trace.last("understood")["follow_up"] is True
+    assert trace.last("rewritten") == {"typed": "And its torque?", "question": "What is the tie-bolt torque for HX-4421?",
+                                       "status": "rewritten"}
+
+
+def test_no_trace_gives_the_same_answer(config: ClientConfig) -> None:
+    p, _, _ = _pipeline(config, [_cand(0, "Torque for tie-bolts 52 Nm")], [-1.0])
+    plain = p.ask("What is the tie-bolt torque for HX-4421?").to_dict()
+    traced, _ = _traced(p, "What is the tie-bolt torque for HX-4421?")
+    assert plain == traced.to_dict()

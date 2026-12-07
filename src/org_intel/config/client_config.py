@@ -126,6 +126,14 @@ class MemoryConfig(_Strict):
     request_options: dict[str, Any] = {}  # extra fields for the model call, e.g. turn hidden reasoning off
 
 
+class UploadsConfig(_Strict):
+    """Documents uploaded through the API (M8): checks, and how many finished jobs are remembered."""
+
+    max_mb: float = Field(gt=0)
+    allowed_extensions: list[str] = [".pdf"]
+    jobs_kept: int = Field(gt=0)
+
+
 class EvaluationConfig(_Strict):
     golden_path: Path
     results_dir: Path
@@ -161,6 +169,7 @@ class ClientConfig(_Strict):
     enrichment: EnrichmentConfig
     routing: RoutingConfig
     memory: MemoryConfig
+    uploads: UploadsConfig
     evaluation: EvaluationConfig
     ui: UiConfig
 

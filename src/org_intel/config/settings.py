@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     # Swagger pages (/docs, /openapi.json). Off by default: every endpoint but /health needs the API key.
     api_docs: bool = False
 
+    # M8: where document files live. GET /documents/{source}/file looks in upload_dir first, then documents_dir;
+    # POST /documents saves uploads to upload_dir. Not secrets.
+    documents_dir: Path = Path("data/samples")
+    upload_dir: Path = Path("data/uploads")
+
 
 @lru_cache
 def get_settings() -> Settings:

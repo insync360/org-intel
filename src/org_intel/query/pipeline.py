@@ -20,6 +20,8 @@ from org_intel.query.retriever import Candidate, Retriever, allowed_levels
 from org_intel.query.rewriter import QuestionRewriter, Turn
 from org_intel.query.router import SEARCH, SQL, SUMMARY
 from org_intel.query.sql_route import SqlOutcome
+from org_intel.query.trace import (ANSWERED, DECLINED, FALLBACK, PASSAGES_FOUND, RERANKED, REWRITTEN, ROUTED,
+                                   UNDERSTOOD, NoTrace, TraceListener)
 
 NOT_FOUND_MESSAGE = "Not found in the documents."
 
@@ -92,7 +94,7 @@ class QuestionRouter(Protocol):
 
 
 class SqlAnswerer(Protocol):
-    def answer(self, question: str, levels: list[str]) -> SqlOutcome: ...
+    def answer(self, question: str, levels: list[str], trace: TraceListener | None = None) -> SqlOutcome: ...
 
 
 class QueryPipeline:
@@ -111,10 +113,19 @@ class QueryPipeline:
     def routing_on(self) -> bool:
         return self._router is not None and self._config.routing.enabled
 
-    def ask(self, question: str, access_level: str | None = None, history: list[Turn] | None = None) -> Answer:
-        """`history`: earlier turns of the conversation (M8). Empty or None = a new chat: no rewrite call."""
+    def levels_for(self, access_level: str | None) -> tuple[str, list[str]]:
+        """(level, levels it may see). Raises UnknownAccessLevelError, so callers can check before any work."""
         level = access_level or self._config.retrieval.default_access_level
-        levels = allowed_levels(level, self._config.retrieval.access_levels)  # unknown level: fail before any work
+        return level, allowed_levels(level, self._config.retrieval.access_levels)
+
+    def ask(self, question: str, access_level: str | None = None, history: list[Turn] | None = None,
+            trace: TraceListener | None = None) -> Answer:
+        """`history`: earlier turns of the conversation (M8). Empty or None = a new chat: no rewrite call.
+        `trace`: optional listener told about every step as it happens (M8, /ask/stream)."""
+        trace = trace or NoTrace()
+        level, levels = self.levels_for(access_level)  # unknown level: fail before any work
+        trace.emit(UNDERSTOOD, question=question, access_level=level, levels=levels,
+                   follow_up=bool(history and self._rewriter is not None))
         debug: dict[str, Any] = {"access_level": level}
         typed = question
         rewritten = None
@@ -122,48 +133,67 @@ class QueryPipeline:
             rewrite = self._rewriter.rewrite(question, history)
             rewritten = question = rewrite.question
             debug["rewrite"] = rewrite.status
-        answer = self._ask(question, levels, level, debug)
+            trace.emit(REWRITTEN, typed=typed, question=question, status=rewrite.status)
+        answer = self._ask(question, levels, level, debug, trace)
         answer.question, answer.rewritten_question = typed, rewritten
+        final = answer.to_dict()
+        if answer.found:
+            trace.emit(ANSWERED, route=answer.route, answer=final)
+        else:
+            trace.emit(DECLINED, route=answer.route, reason=answer.declined_reason, answer=final)
         return answer
 
-    def _ask(self, question: str, levels: list[str], level: str, debug: dict[str, Any]) -> Answer:
+    def _ask(self, question: str, levels: list[str], level: str, debug: dict[str, Any],
+             trace: TraceListener) -> Answer:
         """Today's steps (M4-M6) on a question that stands on its own."""
-
         codes = find_ids(question, self._config.retrieval.id_patterns)
         unknown = self._retriever.unknown_ids(codes)
         debug.update(ids=codes, unknown_ids=unknown)
         if codes and len(unknown) == len(codes):
-            return self._decline(question, UNKNOWN_ID, debug)
+            return self._decline(question, UNKNOWN_ID, debug)  # before routing: no route to draw
 
         route = self._router.route(question) if self.routing_on else SEARCH
         debug["route"] = route
+        trace.emit(ROUTED, route=route, routing_on=self.routing_on, codes=codes, unknown_codes=unknown)
         if route == SQL and self._sql is not None:
-            outcome = self._sql.answer(question, levels)
+            outcome = self._sql.answer(question, levels, trace)
             debug.update(outcome.debug())
             if outcome.answer:
                 return Answer(question, True, outcome.answer, _sql_citations(outcome), debug=debug, route=SQL)
             debug["fallback"] = f"sql:{outcome.reason}"
+            trace.emit(FALLBACK, from_route=SQL, reason=outcome.reason, to_route=SEARCH)
         elif route == SUMMARY:
             limit = self._config.routing.summary_top_k
-            answer = self._answer(question, self._retriever.retrieve_summaries(question, level, limit), debug)
+            answer = self._answer(question, self._retriever.retrieve_summaries(question, level, limit), debug, trace,
+                                  kind="summaries")
             if answer.found:
                 answer.route = SUMMARY
                 return answer
             debug["fallback"] = f"summary:{answer.declined_reason}"
+            trace.emit(FALLBACK, from_route=SUMMARY, reason=answer.declined_reason, to_route=SEARCH)
 
         known = [c for c in codes if c not in unknown]
-        return self._answer(question, self._retriever.retrieve(question, known, level), debug)
+        return self._answer(question, self._retriever.retrieve(question, known, level), debug, trace)
 
-    def _answer(self, question: str, candidates: list[Candidate], debug: dict[str, Any]) -> Answer:
+    def _answer(self, question: str, candidates: list[Candidate], debug: dict[str, Any],
+                trace: TraceListener | None = None, kind: str = "chunks") -> Answer:
         """Rerank candidates, check the score, let the LLM answer from the best ones, check its citations."""
+        trace = trace or NoTrace()
         debug["candidates"] = len(candidates)
+        by: dict[str, int] = {}
+        for c in candidates:
+            by[c.found_by] = by.get(c.found_by, 0) + 1
+        trace.emit(PASSAGES_FOUND, count=len(candidates), found_by=by, kind=kind)
         if not candidates:
             return self._decline(question, NO_CANDIDATES, debug)
 
         top = self.rerank(question, candidates)
+        threshold = self._config.retrieval.decline_threshold
         debug["top_rerank_score"] = top[0].rerank_score
         debug["sources"] = [{"source": c.source, "page": c.page, "score": c.rerank_score, "found_by": c.found_by} for c in top]
-        if top[0].rerank_score < self._config.retrieval.decline_threshold:
+        trace.emit(RERANKED, top=debug["sources"], best_score=top[0].rerank_score, threshold=threshold,
+                   passed=top[0].rerank_score >= threshold)
+        if top[0].rerank_score < threshold:
             return self._decline(question, LOW_SCORE, debug)
 
         parsed = self._answerer.answer(question, top)

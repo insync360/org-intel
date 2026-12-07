@@ -155,3 +155,74 @@ def test_swagger_pages_are_off_by_default() -> None:
     assert off.get("/docs").status_code == 404
     assert off.get("/openapi.json").status_code == 404
     assert TestClient(create_app(docs=True)).get("/openapi.json").status_code == 200
+
+
+# --- M8: POST /ask/stream (live trace) ------------------------------------------------------------
+
+class StreamPipeline:
+    """Emits a fixed trace; `crash` makes it fail halfway."""
+
+    def __init__(self, crash: bool = False) -> None:
+        self.crash = crash
+
+    def levels_for(self, access_level):
+        if access_level == "top-secret":
+            raise UnknownAccessLevelError("Unknown access level 'top-secret'")
+        return access_level or "internal", ["public", "internal"]
+
+    def ask(self, question, access_level=None, history=None, trace=None):
+        trace.emit("understood", question=question, access_level=access_level or "internal")
+        trace.emit("routed", route="sql")
+        trace.emit("sql_written", sql="SELECT supplier, source AS sources FROM contracts", tables=["contracts"])
+        if self.crash:
+            raise RuntimeError("database went away")
+        answer = Answer(question, True, "Two contracts [1]", route="sql")
+        trace.emit("answered", route="sql", answer=answer.to_dict())
+        return answer
+
+
+def _events(body: str) -> list[tuple[str, dict]]:
+    import json
+    out = []
+    for block in body.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        out.append((fields["event"], json.loads(fields["data"])))
+    return out
+
+
+@pytest.fixture
+def stream_app():
+    app.dependency_overrides[get_settings] = lambda: _settings(KEY)
+    yield
+    app.dependency_overrides.clear()
+
+
+def test_stream_sends_each_step_then_the_answer(client: TestClient, stream_app) -> None:
+    app.dependency_overrides[get_pipeline] = lambda: StreamPipeline()
+    r = client.post("/ask/stream", json={"question": "Which contracts have no warranty?"}, headers={"X-API-Key": KEY})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    events = _events(r.text)
+    assert [name for name, _ in events] == ["understood", "routed", "sql_written", "answered"]
+    assert events[2][1]["sql"].startswith("SELECT") and events[2][1]["tables"] == ["contracts"]
+    assert all("elapsed_ms" in data and data["step"] == name for name, data in events)
+    assert events[-1][1]["answer"]["answer"] == "Two contracts [1]"  # same JSON as /ask
+
+
+def test_stream_crash_ends_with_an_error_event(client: TestClient, stream_app) -> None:
+    app.dependency_overrides[get_pipeline] = lambda: StreamPipeline(crash=True)
+    r = client.post("/ask/stream", json={"question": "Which contracts?"}, headers={"X-API-Key": KEY})
+    events = _events(r.text)
+    assert [name for name, _ in events][-1] == "error"
+    assert "database went away" in events[-1][1]["detail"]
+
+
+def test_stream_bad_level_is_422_before_streaming(client: TestClient, stream_app) -> None:
+    app.dependency_overrides[get_pipeline] = lambda: StreamPipeline()
+    r = client.post("/ask/stream", json={"question": "Which contracts?", "access_level": "top-secret"},
+                    headers={"X-API-Key": KEY})
+    assert r.status_code == 422
+
+
+def test_stream_needs_the_key(client: TestClient, stream_app) -> None:
+    app.dependency_overrides[get_pipeline] = lambda: StreamPipeline()
+    assert client.post("/ask/stream", json={"question": "Which contracts?"}).status_code == 401

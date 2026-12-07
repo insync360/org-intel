@@ -129,6 +129,11 @@ class MilvusChunkStore:
         rows = [{**asdict(chunk), "dense": vector} for chunk, vector in zip(chunks, vectors)]
         self._client.insert(self.collection, rows)
 
+    def delete_document(self, source: str) -> None:
+        """Remove every chunk of one file (tests clean up with this; the API has no delete yet)."""
+        if self.exists():
+            self._client.delete(self.collection, filter=f"source == {_quote(source)}")
+
     def revisions(self, doc_no: str) -> list[dict[str, str]]:
         """One entry per stored file with this doc_no: source, date, version."""
         rows = self._client.query(

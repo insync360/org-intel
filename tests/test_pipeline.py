@@ -224,3 +224,94 @@ def test_file_is_reingested_when_postgres_lacks_it(folder: Path, config: ClientC
     assert report.count(INGESTED) == 2 and len(facts.docs) == 2
     again = ingest_folder(folder, config, store, FakeEmbedder(), Enrichment(facts, FakeExtractor(), FakeSummarizer()))
     assert again.count(SKIPPED) == 2
+
+
+# --- M8: stages an upload page shows live ---------------------------------------------------------
+
+from org_intel.ingestion.pipeline import STAGES, ingest_one  # noqa: E402
+
+
+def _contract_pdf(path: Path, rev: str = "1", date: str = "2026-01-01") -> Path:
+    c = canvas.Canvas(str(path), pagesize=A4, invariant=1)
+    c.drawString(72, 780, f"Doc No: CTR-2026-099   Rev: {rev}   Effective: {date}   Classification: Confidential")
+    c.drawString(72, 760, "1. Parties")
+    c.drawString(72, 740, "Supplier X")
+    c.save()
+    return path
+
+
+def _recorder():
+    seen: list[tuple[str, str, str]] = []
+    return seen, lambda stage, status, detail: seen.append((stage, status, detail))
+
+
+def _final(seen) -> dict[str, tuple[str, str]]:
+    return {stage: (status, detail) for stage, status, detail in seen}
+
+
+def test_upload_reports_the_seven_stages_in_order(tmp_path: Path, config: ClientConfig) -> None:
+    seen, on_stage = _recorder()
+    pdf = _contract_pdf(tmp_path / "CTR-2026-099.pdf")
+    result = ingest_one(pdf, config, FakeStore(), FakeEmbedder(), Enrichment(FakeFacts(), FakeExtractor(), FakeSummarizer()),
+                        on_stage)
+
+    assert result.status == INGESTED
+    started = [stage for stage, status, _ in seen if status == "running"]
+    assert started == list(STAGES)  # each stage starts in the design's order
+    final = _final(seen)
+    assert all(status == "done" for status, _ in final.values())
+    assert final["classify"][1].startswith("Doc No CTR-2026-099, revision 1, effective 2026-01-01, confidential")
+    assert final["facts"][1] == "1 contracts rows; 1 values refused by the checks"
+    assert final["chunk"][1].endswith("passages") and final["embed"][1].endswith("vectors")
+    assert "the latest revision" in final["store"][1]
+
+
+def test_doc_type_without_facts_skips_that_stage(folder: Path, config: ClientConfig) -> None:
+    seen, on_stage = _recorder()
+    ingest_one(folder / "SOP-QA-009_Rev2.pdf", config, FakeStore(), FakeEmbedder(), Enrichment(FakeFacts(), FakeExtractor()),
+               on_stage)
+    final = _final(seen)
+    assert final["facts"] == ("skipped", "no fact table for this document type")
+    assert final["summary"] == ("skipped", "summaries off")
+
+
+def test_same_file_again_is_skipped_at_every_stage(tmp_path: Path, config: ClientConfig) -> None:
+    store, facts = FakeStore(), FakeFacts()
+    pdf = _contract_pdf(tmp_path / "CTR-2026-099.pdf")
+    ingest_one(pdf, config, store, FakeEmbedder(), Enrichment(facts, FakeExtractor()))
+    seen, on_stage = _recorder()
+    assert ingest_one(pdf, config, store, FakeEmbedder(), Enrichment(facts, FakeExtractor()), on_stage).status == SKIPPED
+    assert [(s, st) for s, st, _ in seen] == [(s, "skipped") for s in STAGES]
+
+
+def test_empty_pdf_fails_at_chunk(tmp_path: Path, config: ClientConfig) -> None:
+    c = canvas.Canvas(str(tmp_path / "scan.pdf"), pagesize=A4, invariant=1)
+    c.showPage()
+    c.save()
+    seen, on_stage = _recorder()
+    assert ingest_one(tmp_path / "scan.pdf", config, FakeStore(), FakeEmbedder(), None, on_stage).status == EMPTY
+    final = _final(seen)
+    assert final["chunk"][0] == "failed" and "no text found" in final["chunk"][1]
+    assert final["store"] == ("skipped", "not reached")
+
+
+def test_crash_in_facts_marks_that_stage_failed_and_writes_nothing(tmp_path: Path, config: ClientConfig) -> None:
+    class BrokenExtractor:
+        def extract(self, doc, cfg):
+            raise RuntimeError("model unavailable")
+
+    store, facts = FakeStore(), FakeFacts()
+    seen, on_stage = _recorder()
+    with pytest.raises(RuntimeError):
+        ingest_one(_contract_pdf(tmp_path / "CTR-2026-099.pdf"), config, store, FakeEmbedder(),
+                   Enrichment(facts, BrokenExtractor()), on_stage)
+    assert _final(seen)["facts"] == ("failed", "RuntimeError: model unavailable")
+    assert store.chunks == {} and facts.docs == {}  # nothing half-written
+
+
+def test_older_revision_uploaded_after_newer_is_reported(folder: Path, config: ClientConfig) -> None:
+    store = FakeStore()
+    ingest_one(folder / "SOP-QA-009_Rev2.pdf", config, store, FakeEmbedder())
+    seen, on_stage = _recorder()
+    ingest_one(folder / "SOP-QA-009_Rev1.pdf", config, store, FakeEmbedder(), None, on_stage)
+    assert "an older revision" in _final(seen)["store"][1] and "1 other revision" in _final(seen)["store"][1]

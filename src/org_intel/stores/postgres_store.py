@@ -128,6 +128,12 @@ class PostgresStore:
                 columns = list(self._tables[table].columns)
                 self._insert(conn, table, [meta | {c: row.get(c) for c in columns} for row in rows])
 
+    def delete_document(self, source: str) -> None:
+        """Remove one file's document row and fact rows (tests clean up with this; the API has no delete yet)."""
+        with self._connect() as conn:
+            for name in [DOCUMENTS_TABLE, *self._tables]:
+                conn.execute(sql.SQL("DELETE FROM {} WHERE source = %s").format(self._table(name)), (source,))
+
     def _insert(self, conn: psycopg.Connection, table: str, rows: list[dict[str, Any]]) -> None:
         columns = list(rows[0])
         statement = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
@@ -183,6 +189,46 @@ class PostgresStore:
             found = {r[0]: {"source": r[0], "doc_no": r[1], "version": r[2], "title": r[3], "summary": r[4] or ""}
                      for r in cur.fetchall()}
         return [found[s] for s in sources if s in found]
+
+    def list_documents(self, access_levels: list[str], department: str | None = None, doc_type: str | None = None,
+                       latest: bool | None = None) -> list[dict[str, Any]]:
+        """The document register (M8), read as the reader role: a user never learns that a document above their
+        access level exists. Every revision is listed; `latest` True/False filters on is_latest."""
+        where, params = [], []
+        for column, value in (("department", department), ("doc_type", doc_type)):
+            if value:
+                where.append(sql.SQL("{} = %s").format(sql.Identifier(column)))
+                params.append(value)
+        if latest is not None:
+            where.append(sql.SQL("is_latest = %s"))
+            params.append(latest)
+        query = sql.SQL("SELECT source, doc_no, title, department, doc_type, version, date, is_latest, access_level "
+                        "FROM {} {} ORDER BY doc_no, date DESC, source").format(
+            sql.Identifier(DOCUMENTS_TABLE),
+            sql.SQL("WHERE ") + sql.SQL(" AND ").join(where) if where else sql.SQL(""))
+        with self._connect(read_only=True) as conn, conn.cursor() as cur:
+            self._enter_reader(cur, access_levels, latest_only=False, timeout_ms=5000)
+            cur.execute(query, params)
+            names = [d.name for d in cur.description]
+            return [dict(zip(names, row)) for row in cur.fetchall()]
+
+    def document_visible(self, source: str, access_levels: list[str]) -> bool:
+        """True if this file is stored and the caller may see it (any revision). Read as the reader role."""
+        with self._connect(read_only=True) as conn, conn.cursor() as cur:
+            self._enter_reader(cur, access_levels, latest_only=False, timeout_ms=5000)
+            cur.execute(sql.SQL("SELECT 1 FROM {} WHERE source = %s").format(sql.Identifier(DOCUMENTS_TABLE)), (source,))
+            return cur.fetchone() is not None
+
+    def fact_totals(self, access_levels: list[str]) -> dict[str, dict[str, int]]:
+        """{table: {rows, documents}} over the latest revisions the caller may see ("55 defect rows from 11 reports")."""
+        totals = {}
+        with self._connect(read_only=True) as conn, conn.cursor() as cur:
+            self._enter_reader(cur, access_levels, latest_only=True, timeout_ms=5000)
+            for name in self._tables:
+                cur.execute(sql.SQL("SELECT count(*), count(DISTINCT source) FROM {}").format(sql.Identifier(name)))
+                rows, documents = cur.fetchone()
+                totals[name] = {"rows": rows, "documents": documents}
+        return totals
 
     def tables(self) -> dict[str, StructuredConfig]:
         return dict(self._tables)

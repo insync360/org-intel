@@ -182,3 +182,38 @@ def test_database_error_twice_falls_back(config: ClientConfig) -> None:
     store = FakeStore(config, [RuntimeError("bad a"), RuntimeError("bad b")])
     outcome = SqlRoute(llm, store, config).answer("q?", LEVELS)
     assert outcome.answer is None and outcome.reason == DB_ERROR and "bad b" in outcome.detail
+
+
+# --- M8: the live trace -----------------------------------------------------------------------------
+
+def test_trace_reports_sql_guard_and_rows(config: ClientConfig) -> None:
+    from org_intel.query.trace import RecordingTrace
+    llm = FakeLLM('{"sql": "SELECT sum(defect_count) AS total, string_agg(DISTINCT source, \', \') AS sources '
+                  'FROM defects"}', "27.")
+    trace = RecordingTrace()
+    SqlRoute(llm, FakeStore(config, LEAKS), config).answer("How many leaks?", LEVELS, trace)
+
+    assert trace.steps == ["sql_written", "guarded", "rows_found"]
+    assert trace.last("sql_written")["tables"] == ["defects"] and trace.last("sql_written")["sql"].startswith("SELECT")
+    assert trace.last("guarded") == {"ok": True, "reason": ""}
+    rows = trace.last("rows_found")
+    assert rows["count"] == 1 and rows["columns"] == ["total", "sources"] and rows["rows"] == [["27", "QC-2026-10.pdf, QC-2026-11.pdf"]]
+
+
+def test_trace_reports_a_refused_query(config: ClientConfig) -> None:
+    from org_intel.query.trace import RecordingTrace
+    trace = RecordingTrace()
+    SqlRoute(FakeLLM('{"sql": "DELETE FROM defects"}'), FakeStore(config, LEAKS), config).answer("q?", LEVELS, trace)
+    assert trace.steps == ["sql_written", "guarded"]
+    assert trace.last("guarded")["ok"] is False and "SELECT" in trace.last("guarded")["reason"]
+
+
+def test_trace_reports_a_database_error_and_the_repair(config: ClientConfig) -> None:
+    from org_intel.query.trace import RecordingTrace
+    llm = FakeLLM('{"sql": "SELECT totl FROM defects"}', '{"sql": "SELECT 27 AS total, \'QC-2026-10.pdf\' AS sources"}', "27.")
+    trace = RecordingTrace()
+    SqlRoute(llm, FakeStore(config, [RuntimeError("no column totl"), LEAKS]), config).answer("q?", LEVELS, trace)
+    assert trace.steps == ["sql_written", "guarded", "rows_found", "sql_written", "guarded", "rows_found"]
+    first_rows = trace.events[2].detail
+    assert first_rows["ok"] is False and first_rows["retry"] is True and "totl" in first_rows["error"]
+    assert trace.events[3].detail["attempt"] == 2

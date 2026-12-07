@@ -14,13 +14,11 @@ import sys
 import time
 from pathlib import Path
 
-from org_intel.clients.nvidia import build_nvidia_clients
-from org_intel.config.client_config import load_client_config
-from org_intel.config.settings import get_nvidia_settings, get_settings
-from org_intel.ingestion.pipeline import EMPTY, INGESTED, SKIPPED, Enrichment, IngestReport, ingest_folder
-from org_intel.ingestion.structured import StructuredExtractor, Summarizer
+from org_intel.config.settings import get_settings
+from org_intel.ingestion.factory import build_ingest_app
+from org_intel.ingestion.pipeline import EMPTY, INGESTED, SKIPPED, IngestReport, ingest_folder
 from org_intel.stores.milvus_store import MilvusChunkStore
-from org_intel.stores.postgres_store import DOCUMENTS_TABLE, PostgresStore, build_postgres_store
+from org_intel.stores.postgres_store import DOCUMENTS_TABLE, PostgresStore
 
 
 def parse_args() -> argparse.Namespace:
@@ -62,13 +60,8 @@ def main() -> int:
         return 1
 
     settings = get_settings()
-    config = load_client_config(settings.client_config_path)
-    clients = build_nvidia_clients(get_nvidia_settings())
-    store = MilvusChunkStore(settings.milvus_uri, settings.milvus_collection)
-    facts = build_postgres_store(settings, config)
-    llm = getattr(clients, config.enrichment.model)
-    summarizer = Summarizer(llm, config.enrichment) if config.enrichment.summaries else None
-    enrichment = Enrichment(facts, StructuredExtractor(llm, config.enrichment), summarizer)
+    app = build_ingest_app(settings)
+    config, clients, store, facts, enrichment = app.config, app.clients, app.store, app.facts, app.enrichment
     try:
         if args.rebuild:
             print(f"Dropping collection '{store.collection}' and Postgres schema '{settings.postgres_schema}'")

@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from org_intel.clients.base import ChatClient, Message
 from org_intel.clients.replies import find_json_object, strip_think
 from org_intel.config.client_config import ClientConfig, StructuredConfig
+from org_intel.query.trace import GUARDED, ROWS_FOUND, SQL_WRITTEN, NoTrace, TraceListener
 from org_intel.stores.postgres_store import QueryResult
 
 SOURCES_COLUMN = "sources"
@@ -146,6 +147,11 @@ def describe_tables(tables: dict[str, StructuredConfig], values: dict[tuple[str,
     return "\n\n".join(blocks)
 
 
+def tables_in(query: str, tables: dict[str, StructuredConfig]) -> list[str]:
+    """Which configured tables a query reads (for the route panel: "Chose the contracts table")."""
+    return [name for name in tables if re.search(r"\b" + re.escape(name) + r"\b", query, re.IGNORECASE)]
+
+
 def format_rows(result: QueryResult) -> str:
     lines = [" | ".join(result.columns)]
     lines += [" | ".join("" if v is None else str(v) for v in row) for row in result.rows]
@@ -204,7 +210,8 @@ class SqlRoute:
         self._routing = config.routing
         self._latest_only = config.retrieval.latest_only
 
-    def answer(self, question: str, levels: list[str]) -> SqlOutcome:
+    def answer(self, question: str, levels: list[str], trace: TraceListener | None = None) -> SqlOutcome:
+        trace = trace or NoTrace()
         prompt = SQL_PROMPT.format(tables=describe_tables(self._store.tables(), self._values(levels)), question=question)
         outcome = SqlOutcome(None)
         messages = [Message("user", prompt)]
@@ -212,6 +219,8 @@ class SqlRoute:
             outcome.attempts = attempt
             raw = self._chat(messages, self._routing.sql_max_tokens)
             outcome.sql = parse_sql_reply(raw)
+            trace.emit(SQL_WRITTEN, sql=outcome.sql, attempt=attempt, tables=tables_in(outcome.sql or "", self._store.tables()),
+                       reason=NO_SQL if outcome.sql is None else "")
             if outcome.sql is None:
                 outcome.reason = NO_SQL
                 return outcome
@@ -219,13 +228,19 @@ class SqlRoute:
                 query = sql_guard(outcome.sql)
             except SqlRejected as exc:
                 outcome.reason, outcome.detail = REJECTED, str(exc)
+                trace.emit(GUARDED, ok=False, reason=str(exc))
                 return outcome  # never "repair" a query the guard refused
+            trace.emit(GUARDED, ok=True, reason="")
             try:
                 outcome.result = self._store.run_readonly(query, levels, self._latest_only,
                                                           self._routing.statement_timeout_ms, self._routing.max_rows)
+                r = outcome.result
+                trace.emit(ROWS_FOUND, ok=True, count=len(r.rows), columns=r.columns,
+                           rows=[["" if v is None else str(v) for v in row] for row in r.rows], truncated=r.truncated)
                 break
             except Exception as exc:  # noqa: BLE001 - any database error: try to repair, then fall back
                 outcome.reason, outcome.detail = DB_ERROR, f"{type(exc).__name__}: {exc}"[:300]
+                trace.emit(ROWS_FOUND, ok=False, count=0, error=outcome.detail, retry=attempt <= self._routing.sql_repair_attempts)
                 messages = [Message("user", REPAIR_PROMPT.format(previous=prompt + f"\n\nYour query: {query}",
                                                                  error=outcome.detail))]
         else:
