@@ -6,6 +6,7 @@ from org_intel.clients.nvidia import NvidiaClients, build_nvidia_clients
 from org_intel.config.client_config import ClientConfig, load_client_config
 from org_intel.config.settings import Settings, get_nvidia_settings, get_settings
 from org_intel.query.answerer import Answerer
+from org_intel.query.conversation import ChatReplier, Suggester, catalog_text
 from org_intel.query.pipeline import QueryPipeline
 from org_intel.query.retriever import HybridRetriever
 from org_intel.query.rewriter import LlmRewriter
@@ -39,10 +40,21 @@ def build_query_app(settings: Settings | None = None, routing: bool | None = Non
     if config.routing.enabled:
         llm = getattr(clients, config.routing.model)
         facts = build_postgres_store(settings, config)
-        router = Router(llm, facts.tables(), config.routing.router_max_tokens)
+        router = Router(llm, facts.tables(), config.routing.router_max_tokens, chat=config.conversation.enabled)
         sql_route = SqlRoute(llm, facts, config)
     memory = config.memory
     rewriter = LlmRewriter(getattr(clients, memory.model), memory.history_turns, memory.max_tokens,
                            memory.max_answer_chars, memory.request_options)
-    pipeline = QueryPipeline(retriever, clients.reranker, answerer, config, router, sql_route, rewriter)
+    chat = suggester = None
+    talk = config.conversation
+    if talk.enabled and facts is not None:
+        register = facts
+        chat = ChatReplier(getattr(clients, talk.model),
+                           lambda levels: catalog_text(register.list_documents(levels, latest=True), talk.catalog_max_docs),
+                           config.ui.site, talk.max_tokens, talk.request_options, memory.max_answer_chars)
+    tips = config.suggestions
+    if tips.enabled:
+        suggester = Suggester(getattr(clients, tips.model), tips.max, tips.max_tokens, tips.max_source_chars,
+                              tips.request_options)
+    pipeline = QueryPipeline(retriever, clients.reranker, answerer, config, router, sql_route, rewriter, chat, suggester)
     return QueryApp(pipeline, store, clients, config, facts)

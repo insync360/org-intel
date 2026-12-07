@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse, format_sse_event
 from pydantic import BaseModel, Field
 
-from org_intel.api import auth, chats
+from org_intel.api import auth, chats, knowledge
 from org_intel.api.chats import get_chat_store, history_of, own_chat
 from org_intel.chats.store import Chat, ChatStore, title_from
 from org_intel.api.auth import Caller, current_caller, get_config, require_admin
@@ -178,7 +178,7 @@ def _stream(pipeline: QueryPipeline, question: str, level: str, history: list[Tu
 
     def work() -> None:
         try:
-            pipeline.ask(question, level, history, trace=CallbackTrace(events.put))
+            pipeline.ask(question, level, history, trace=CallbackTrace(events.put), suggest=True)
         except Exception as exc:  # noqa: BLE001 - the client gets an error event instead of a cut-off stream
             events.put(TraceEvent(ERROR, {"detail": f"{type(exc).__name__}: {exc}"[:300]}, 0))
         finally:
@@ -384,4 +384,5 @@ app.include_router(auth.router)  # /auth/login and /auth/logout need no caller; 
 app.include_router(auth.admin_router)
 app.include_router(chats.router)
 app.include_router(chats.admin_router)
+app.include_router(knowledge.router)  # M12: reset, delete a document (admin)
 app.include_router(protected)  # last: every route above is registered first

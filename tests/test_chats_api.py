@@ -27,7 +27,7 @@ class FakePipeline:
     def levels_for(self, level):
         return level, [level]
 
-    def ask(self, question, access_level=None, history=None, trace=None) -> Answer:
+    def ask(self, question, access_level=None, history=None, trace=None, suggest=False) -> Answer:
         self.histories.append(list(history or []))
         trace.emit("understood", question=question, access_level=access_level)
         found = "unknown" not in question

@@ -85,6 +85,8 @@ retrieval:
     - '\b[A-Z]{2,6}(?:-[A-Z]{2,4})?-\d{2,4}[A-Z]?\b'
   access_levels: [public, internal, confidential]   # low -> high: a user sees their level and below
   default_access_level: internal
+  related_threshold: -6.0   # M12: a declined question still shows passages scoring at least this ("closest passages")
+  related_max: 3
 
 answer:
   temperature: 0
@@ -119,6 +121,21 @@ memory:                  # M8: conversation memory. A follow-up is rewritten int
   # (even 4096 ran out on "And in November?"); with thinking off it answers in under 1 s.
   request_options: { chat_template_kwargs: { enable_thinking: false } }
   max_answer_chars: 600           # each earlier answer is cut to this length in the prompt
+
+conversation:            # M12: "hi", "thanks", "what can you do" get a short reply without searching (router route "chat")
+  enabled: true
+  model: llm_light
+  max_tokens: 512
+  catalog_max_docs: 40            # document titles the reply may mention (never their contents)
+  request_options: { chat_template_kwargs: { enable_thinking: false } }
+
+suggestions:             # M12: after an answer, follow-up questions the cited passages can answer (chips under it)
+  enabled: true
+  max: 3
+  model: llm_light
+  max_tokens: 512
+  max_source_chars: 6000
+  request_options: { chat_template_kwargs: { enable_thinking: false } }
 
 uploads:                 # M8: POST /documents (the Knowledge page's "Add documents")
   max_mb: 20                      # bigger files are refused (HTTP 413)

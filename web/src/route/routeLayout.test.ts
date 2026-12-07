@@ -4,7 +4,7 @@ import sql from '../test/fixtures/stream-sql.txt?raw'
 import sqlInternal from '../test/fixtures/stream-sql-internal.txt?raw'
 import search from '../test/fixtures/stream-search.txt?raw'
 import { routeFromEvents } from './routeFromEvents'
-import { curve, LANE_X, layoutRoute } from './routeLayout'
+import { curve, LABEL_X, LANE_X, layoutRoute, STEP } from './routeLayout'
 
 const layout = (text: string) => layoutRoute(routeFromEvents(parseRecordedStream(text)))
 
@@ -52,5 +52,37 @@ describe('layoutRoute', () => {
   it('declined: lime until the fallback, magenta from there to the end', () => {
     const tones = layout(sqlInternal).paths.map((p) => p.tone)
     expect(tones).toEqual(['not-needed', 'taken', 'fallback'])
+  })
+})
+
+/** Every x a path reaches (M, C points; V keeps the x). */
+function pathXs(d: string): number[] {
+  const xs: number[] = []
+  for (const t of d.match(/[MVC][^MVC]*/g) ?? []) {
+    const n = t.slice(1).trim().split(/[\s,]+/).map(Number)
+    if (t[0] === 'M') xs.push(n[0])
+    if (t[0] === 'C') xs.push(n[0], n[2], n[4])
+  }
+  return xs
+}
+
+describe('layoutRoute: nothing overlaps (M12)', () => {
+  for (const [name, text] of [['sql', sql], ['sql fallback', sqlInternal], ['search', search]] as const) {
+    it(`${name}: no line reaches the label column, and every row has its own height`, () => {
+      const l = layout(text)
+      for (const p of l.paths) expect(Math.max(...pathXs(p.d))).toBeLessThanOrEqual(LANE_X.side)
+      expect(LABEL_X - LANE_X.side).toBeGreaterThanOrEqual(20) // dot radius + gap
+      const rows = [...l.stops.map((s) => s.y), ...l.ghosts.map((g) => g.y)].sort((a, b) => a - b)
+      rows.slice(1).forEach((y, i) => expect(y - rows[i]).toBeGreaterThanOrEqual(STEP)) // labels never stack
+      expect(l.height).toBeGreaterThan(rows[rows.length - 1])
+    })
+  }
+
+  it('search: the skipped Database step has its own row on the side lane, right after the route choice', () => {
+    const l = layout(search)
+    const choice = l.stops.find((s) => s.kind === 'choice')!
+    const next = l.stops[l.stops.indexOf(choice) + 1]
+    expect(l.ghosts).toEqual([{ label: 'Database', x: LANE_X.side, y: choice.y + STEP }])
+    expect(next.y).toBeGreaterThan(l.ghosts[0].y)
   })
 })

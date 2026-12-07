@@ -55,3 +55,14 @@ describe('routeFromEvents (real recorded traces)', () => {
     expect(m.stops.some((s) => s.kind === 'end')).toBe(false)
   })
 })
+
+describe('routeFromEvents: general replies (M12)', () => {
+  const ev = (step: string, extra: Record<string, unknown> = {}) => ({ step, elapsed_ms: 10, ...extra })
+  it('a chat reply says no lookup was needed, with Database and Search greyed', () => {
+    const answer = { question: 'hi', found: true, answer: 'Hello', citations: [], route: 'chat' }
+    const m = routeFromEvents([ev('understood', { access_level: 'internal' }), ev('routed', { route: 'chat' }),
+      ev('answered', { route: 'chat', answer })])
+    expect(m.stops.map((s) => s.label)).toContain('A general reply')
+    expect(m.notNeeded?.labels).toEqual(['Database', 'Search'])
+  })
+})

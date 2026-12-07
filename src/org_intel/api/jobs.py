@@ -20,6 +20,7 @@ from org_intel.ingestion.pipeline import EMPTY, STAGES, WAITING, FileResult, Sta
 QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
 
 IngestFn = Callable[[Path, StageCallback], FileResult]  # (file, on_stage) -> result
+TaskFn = Callable[[StageCallback], dict[str, Any]]  # M12: any other job (e.g. the knowledge-base reset) -> result
 
 
 @dataclass
@@ -27,16 +28,20 @@ class Job:
     id: str
     file: str
     status: str = QUEUED
-    stages: dict[str, dict[str, str]] = field(
-        default_factory=lambda: {s: {"status": WAITING, "detail": ""} for s in STAGES})
+    stages: dict[str, dict[str, str]] = field(default_factory=dict)
     result: dict[str, Any] | None = None
     error: str = ""
     created: float = field(default_factory=time.time)
     finished: float | None = None
+    order: tuple[str, ...] = STAGES  # M12: a task job has its own stages
+
+    def __post_init__(self) -> None:
+        if not self.stages:
+            self.stages = {s: {"status": WAITING, "detail": ""} for s in self.order}
 
     def to_dict(self) -> dict[str, Any]:
         return {"job_id": self.id, "file": self.file, "status": self.status,
-                "stages": [{"stage": s, **self.stages[s]} for s in STAGES],
+                "stages": [{"stage": s, **self.stages[s]} for s in self.order],
                 "result": self.result, "error": self.error,
                 "seconds": round((self.finished or time.time()) - self.created, 1)}
 
@@ -77,7 +82,7 @@ class InMemoryJobStore:
 
 def _copy(job: Job) -> Job:
     return Job(job.id, job.file, job.status, {s: dict(v) for s, v in job.stages.items()},
-               dict(job.result) if job.result else None, job.error, job.created, job.finished)
+               dict(job.result) if job.result else None, job.error, job.created, job.finished, job.order)
 
 
 class JobRunner:
@@ -92,16 +97,33 @@ class JobRunner:
         self._pool.submit(self._run, job.id, path)
         return job
 
-    def _run(self, job_id: str, path: Path) -> None:
-        self._store.update(job_id, lambda j: setattr(j, "status", RUNNING))
+    def submit_task(self, name: str, stages: tuple[str, ...], task: TaskFn) -> Job:
+        """M12: run any staged task on the same single worker, so it never overlaps an upload."""
+        job = Job(uuid.uuid4().hex[:12], name, order=stages)
+        self._store.add(job)
+        self._pool.submit(self._run_task, job.id, task)
+        return job
 
+    def _on_stage(self, job_id: str) -> StageCallback:
         def on_stage(stage: str, status: str, detail: str) -> None:
             self._store.update(job_id, lambda j: j.stages.__setitem__(stage, {"status": status, "detail": detail}))
+        return on_stage
 
+    def _run(self, job_id: str, path: Path) -> None:
+        self._store.update(job_id, lambda j: setattr(j, "status", RUNNING))
         try:
-            result = self._ingest(path, on_stage)
+            result = self._ingest(path, self._on_stage(job_id))
             self._store.update(job_id, lambda j: _finish(j, result))
         except Exception as exc:  # noqa: BLE001 - the job shows the error; the API keeps running
+            message = f"{type(exc).__name__}: {exc}"[:300]
+            self._store.update(job_id, lambda j: _fail(j, message))
+
+    def _run_task(self, job_id: str, task: TaskFn) -> None:
+        self._store.update(job_id, lambda j: setattr(j, "status", RUNNING))
+        try:
+            result = task(self._on_stage(job_id))
+            self._store.update(job_id, lambda j: _finish_task(j, result))
+        except Exception as exc:  # noqa: BLE001
             message = f"{type(exc).__name__}: {exc}"[:300]
             self._store.update(job_id, lambda j: _fail(j, message))
 
@@ -111,6 +133,10 @@ class JobRunner:
     def wait(self) -> None:
         """Tests: block until every queued job has run."""
         self._pool.submit(lambda: None).result()
+
+
+def _finish_task(job: Job, result: dict[str, Any]) -> None:
+    job.status, job.result, job.finished = DONE, result, time.time()
 
 
 def _finish(job: Job, result: FileResult) -> None:

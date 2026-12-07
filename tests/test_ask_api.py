@@ -173,7 +173,7 @@ class StreamPipeline:
             raise UnknownAccessLevelError("Unknown access level 'top-secret'")
         return access_level or "internal", ["public", "internal"]
 
-    def ask(self, question, access_level=None, history=None, trace=None):
+    def ask(self, question, access_level=None, history=None, trace=None, suggest=False):
         trace.emit("understood", question=question, access_level=access_level or "internal")
         trace.emit("routed", route="sql")
         trace.emit("sql_written", sql="SELECT supplier, source AS sources FROM contracts", tables=["contracts"])

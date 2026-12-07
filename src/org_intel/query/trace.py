@@ -16,6 +16,7 @@ UNDERSTOOD, REWRITTEN, ROUTED = "understood", "rewritten", "routed"
 SQL_WRITTEN, GUARDED, ROWS_FOUND = "sql_written", "guarded", "rows_found"
 FALLBACK, PASSAGES_FOUND, RERANKED = "fallback", "passages_found", "reranked"
 ANSWERED, DECLINED, ERROR = "answered", "declined", "error"
+SUGGESTED = "suggested"  # M12: after the final step, follow-up questions for the chips (only when asked for)
 FINAL_STEPS = (ANSWERED, DECLINED, ERROR)
 
 

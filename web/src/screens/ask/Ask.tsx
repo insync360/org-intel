@@ -64,7 +64,8 @@ export function Ask() {
     return () => abort.abort()
   }, [chatId, me.role])
 
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' }) }, [turns.length])
+  const lastDone = Boolean(turns[turns.length - 1]?.answer)
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' }) }, [turns.length, lastDone])
 
   async function ask(question: string) {
     const id = nextId.current++
@@ -121,6 +122,13 @@ export function Ask() {
     setBusy(false)
     const id = asking.current
     setTurns((all) => all.map((t) => (t.id === id && !t.messageId && !t.error ? { ...t, stopped: true } : t)))
+  }
+
+  /** A failed or stopped question, asked again in the same place. */
+  function retry(turn: Turn) {
+    if (busy) return
+    setTurns((all) => all.filter((t) => t.id !== turn.id))
+    void ask(turn.question)
   }
 
   function newChat() {
@@ -188,7 +196,7 @@ export function Ask() {
               turns.map((t, i) => (
                 <TurnView key={t.id} turn={t} first={i === 0} shown={t.id === shown} onShow={() => setShown(t.id)}
                   onRate={(v, c) => void rate(t, v, c)} onSuggest={(q) => !busy && void ask(q)}
-                  latest={i === turns.length - 1} />
+                  latest={i === turns.length - 1} onRetry={() => retry(t)} />
               ))
             )}
             <div ref={end} />
@@ -215,9 +223,10 @@ type TurnProps = {
   onShow: () => void
   onRate: (value: number | null, comment?: string) => void
   onSuggest: (question: string) => void
+  onRetry: () => void
 }
 
-function TurnView({ turn, first, shown, latest, onShow, onRate, onSuggest }: TurnProps) {
+function TurnView({ turn, first, shown, latest, onShow, onRate, onSuggest, onRetry }: TurnProps) {
   const a = turn.answer
   const Heading = first ? 'h1' : 'h2'
   const routeButton = (
@@ -230,15 +239,25 @@ function TurnView({ turn, first, shown, latest, onShow, onRate, onSuggest }: Tur
       <Heading className={first ? 'q-first' : 'q-next'}>{turn.question}</Heading>
       {turn.error ? (
         <section className="answer declined" role="alert">
-          <div><strong className="red">The answer failed</strong><p>{turn.error}</p></div>
+          <div className="answer-body">
+            <strong className="red">The answer failed</strong><p>{turn.error}</p>
+            {latest && <button type="button" className="btn-outline small" onClick={onRetry}>Retry</button>}
+          </div>
           {routeButton}
         </section>
       ) : !a ? (
         turn.stopped ? (
-          <section className="answer declined"><p className="muted">Stopped. Nothing was saved.</p>{routeButton}</section>
+          <section className="answer declined">
+            <div className="answer-body"><p className="muted">Stopped. Nothing was saved.</p>
+              {latest && <button type="button" className="btn-outline small" onClick={onRetry}>Ask again</button>}</div>
+            {routeButton}
+          </section>
         ) : (
           <section className="answer pending" aria-busy="true">
-            <p className="muted">Working it out… the route on the right fills in step by step.</p>
+            <div className="answer-body">
+              <p className="muted">Working it out… the route on the right fills in step by step.</p>
+              <span className="skeleton" /><span className="skeleton short" />
+            </div>
             {routeButton}
           </section>
         )

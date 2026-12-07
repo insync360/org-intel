@@ -79,6 +79,10 @@ class RetrievalConfig(_Strict):
     id_patterns: list[str] = Field(default_factory=list)
     access_levels: list[str]  # low -> high
     default_access_level: str
+    # M12: a declined question still shows up to related_max passages scoring at least this (a lower bar than
+    # decline_threshold), as "closest passages". None: show none.
+    related_threshold: float | None = None
+    related_max: int = Field(default=3, ge=0)
 
     @model_validator(mode="after")
     def _default_level_is_known(self) -> "RetrievalConfig":
@@ -129,6 +133,27 @@ class MemoryConfig(_Strict):
     max_tokens: int = Field(gt=0)  # includes hidden reasoning tokens
     max_answer_chars: int = Field(gt=0)  # each earlier answer is cut to this length in the prompt
     request_options: dict[str, Any] = {}  # extra fields for the model call, e.g. turn hidden reasoning off
+
+
+class ConversationConfig(_Strict):
+    """M12: greetings and "what can you do" get a short reply without searching (the router's chat route)."""
+
+    enabled: bool = False
+    model: ModelName = "llm_light"
+    max_tokens: int = Field(default=512, gt=0)
+    catalog_max_docs: int = Field(default=40, gt=0)  # document titles the reply may mention
+    request_options: dict[str, Any] = {}
+
+
+class SuggestionsConfig(_Strict):
+    """M12: after an answer, up to `max` follow-up questions the cited passages can answer."""
+
+    enabled: bool = False
+    max: int = Field(default=3, gt=0)
+    model: ModelName = "llm_light"
+    max_tokens: int = Field(default=512, gt=0)
+    max_source_chars: int = Field(default=6000, gt=0)
+    request_options: dict[str, Any] = {}
 
 
 class UploadsConfig(_Strict):
@@ -277,6 +302,8 @@ class ClientConfig(_Strict):
     ui: UiConfig
     accounts: AccountsConfig = AccountsConfig()
     chats: ChatsConfig = ChatsConfig()
+    conversation: ConversationConfig = ConversationConfig()
+    suggestions: SuggestionsConfig = SuggestionsConfig()
 
     @model_validator(mode="after")
     def _eval_level_is_known(self) -> "ClientConfig":

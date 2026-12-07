@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { RouteModel } from './routeFromEvents'
-import { layoutRoute, type PlacedStop } from './routeLayout'
+import { LABEL_X, layoutRoute, type PlacedStop } from './routeLayout'
 
 const WIDTH = 340
 
@@ -42,7 +42,7 @@ export function RoutePanel({ model, question }: { model: RouteModel | null; ques
         {layout.ghosts.map((g) => (
           <div key={g.label}>
             <span className="dot ghost" style={{ left: g.x - 5, top: g.y - 5 }} />
-            <span className="route-ghost" style={{ left: g.x + 14, top: g.y - 9 }}>{g.label}</span>
+            <span className="route-ghost" style={{ left: LABEL_X, top: g.y - 9 }}>{g.label} <small>not needed</small></span>
           </div>
         ))}
         {layout.stops.map((s) => <StopMark key={s.key} stop={s} />)}
@@ -70,7 +70,7 @@ function StopMark({ stop }: { stop: PlacedStop }) {
   return (
     <>
       <span className={cls} style={{ left: stop.x - size / 2, top: stop.y - size / 2, width: size, height: size }} />
-      <div className={`route-label ${stop.tone}`} style={{ left: stop.x + 20, top: stop.y - 10 }}>
+      <div className={`route-label ${stop.tone}`} style={{ left: LABEL_X, top: stop.y - 10 }}>
         {stop.label}
         {stop.sub && <span>{stop.sub}</span>}
       </div>

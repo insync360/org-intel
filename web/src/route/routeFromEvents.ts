@@ -87,6 +87,8 @@ export function routeFromEvents(events: TraceEvent[], context: RouteContext = {}
           const written = events.find((x) => x.step === 'sql_written')
           tables = list(written?.tables)
           add({ lane: 'main', kind: 'choice', label: tableChoice(tables) })
+        } else if (route === 'chat') {
+          add({ lane: 'main', kind: 'choice', label: 'A general reply', sub: 'no document lookup needed' })
         } else if (route === 'summary') {
           add({ lane: 'main', kind: 'choice', label: 'Chose the document summaries' })
         } else {
@@ -109,8 +111,10 @@ export function routeFromEvents(events: TraceEvent[], context: RouteContext = {}
         break
       case 'fallback':
         fellBack = true
+        if (e.from_route === 'chat') route = 'search' // the general reply handed over: a normal search follows
         add({ lane: 'main', kind: 'step', label: 'Fell back to search',
-              sub: e.from_route === 'summary' ? 'the summaries had no answer' : 'the database had no answer' })
+              sub: e.from_route === 'summary' ? 'the summaries had no answer'
+                : e.from_route === 'chat' ? 'the message needs the documents' : 'the database had no answer' })
         break
       case 'passages_found': {
         const n = num(e.count)
@@ -157,5 +161,6 @@ function notNeeded(stops: Stop[], route: string): RouteModel['notNeeded'] {
     return { lane: 'main', labels: ['Search', 'Rerank'], from, to }
   }
   const to = Math.min(from + 2, stops.length)
+  if (route === 'chat') return { lane: 'side', labels: ['Database', 'Search'], from, to }
   return { lane: 'side', labels: ['Database'], from, to }
 }

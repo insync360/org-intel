@@ -24,7 +24,7 @@ class FakePipeline:
     def __init__(self) -> None:
         self.levels: list[str | None] = []
 
-    def ask(self, question, access_level=None, history=None, trace=None) -> Answer:
+    def ask(self, question, access_level=None, history=None, trace=None, suggest=False) -> Answer:
         self.levels.append(access_level)
         return Answer(question, True, "ok [1]", [])
 

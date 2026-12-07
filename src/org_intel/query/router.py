@@ -8,7 +8,7 @@ from org_intel.clients.base import ChatClient, Message
 from org_intel.clients.replies import find_json_object, strip_think
 from org_intel.config.client_config import StructuredConfig
 
-SQL, SUMMARY, SEARCH = "sql", "summary", "search"
+SQL, SUMMARY, SEARCH, CHAT = "sql", "summary", "search", "chat"
 ROUTES = (SQL, SUMMARY, SEARCH)
 
 ROUTER_PROMPT = """You route questions about a company's documents to the best tool.
@@ -25,10 +25,16 @@ Tools:
   ("main issues", "what happened in a quarter") that are not about exact numbers.
 - "search": search the document text. Use it for everything else: what a procedure, specification or
   clause says, single facts, definitions, reasons, who/when/how.
-
+{chat}
 Question: {question}
 
-Reply with JSON only: {{"route": "sql" | "summary" | "search"}}"""
+Reply with JSON only: {{"route": {choices}}}"""
+
+# M12: only in the prompt when the chat route is on, so the M6 prompt (and its cached replies) stay unchanged when off.
+CHAT_TOOL = """- "chat": no document lookup at all: greetings, thanks, small talk, and questions about this assistant
+  itself ("what can you do?", "which documents do you have?", "how do I use this?"). Any question about the
+  company, its parts, processes, suppliers, contracts or numbers is NOT chat.
+"""
 
 
 def describe_tables(tables: dict[str, StructuredConfig]) -> str:
@@ -47,13 +53,18 @@ def parse_route(raw: str, allowed: tuple[str, ...] = ROUTES) -> str:
 
 
 class Router:
-    def __init__(self, llm: ChatClient, tables: dict[str, StructuredConfig], max_tokens: int) -> None:
+    def __init__(self, llm: ChatClient, tables: dict[str, StructuredConfig], max_tokens: int, chat: bool = False) -> None:
         self._llm = llm
         self._tables = tables
         self._max_tokens = max_tokens
+        self._chat = chat  # M12: offer the "chat" route
 
     def route(self, question: str) -> str:
         allowed = ROUTES if self._tables else (SUMMARY, SEARCH)  # no tables configured: SQL is impossible
-        prompt = ROUTER_PROMPT.format(tables=describe_tables(self._tables), question=question)
+        if self._chat:
+            allowed = (*allowed, CHAT)
+        choices = " | ".join(f'"{r}"' for r in (*ROUTES, *((CHAT,) if self._chat else ())))
+        prompt = ROUTER_PROMPT.format(tables=describe_tables(self._tables), question=question,
+                                      chat=CHAT_TOOL if self._chat else "", choices=choices)
         raw = self._llm.chat([Message("user", prompt)], temperature=0, max_tokens=self._max_tokens)
         return parse_route(raw, allowed)

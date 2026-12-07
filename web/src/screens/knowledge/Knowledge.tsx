@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { API_BASE, apiGet, apiUpload, explain } from '../../api/client'
+import { API_BASE, apiGet, apiSend, apiUpload, explain } from '../../api/client'
 import type { Job, Register } from '../../api/types'
 import { useApi } from '../../api/useApi'
 import { useAuth } from '../../auth/auth'
@@ -22,6 +22,14 @@ export function Knowledge() {
   const register = useApi<Register>(`/documents?access_level=${top}&v=${version}`)
   const graph = useApi<Graph>(`/graph?access_level=${top}&v=${version}`)
   const [tab, setTab] = useState<'register' | 'graph'>('register')
+  const reload = () => setVersion((v) => v + 1)
+  const [removed, setRemoved] = useState<string | null>(null)
+
+  async function remove(source: string) {
+    const r = await apiSend<{ doc_no: string; latest_now: string | null }>('DELETE', `/documents/${encodeURIComponent(source)}`)
+    setRemoved(`Removed ${source}.${r.latest_now ? ` ${r.doc_no} now answers from ${r.latest_now}.` : ''}`)
+    reload()
+  }
 
   return (
     <Frame>
@@ -40,16 +48,20 @@ export function Knowledge() {
           </div>
         )}
         {me.admin
-          ? <Intake top={top} onDone={() => setVersion((v) => v + 1)} />
+          ? <Intake top={top} onDone={reload} />
           : <p className="notice">You see the documents a {me.role.toLowerCase()} may see. Only an administrator can add or remove documents.</p>}
         <div className="subtabs" role="tablist" aria-label="Knowledge views">
           <button role="tab" type="button" aria-selected={tab === 'register'} onClick={() => setTab('register')}>Document register</button>
           <button role="tab" type="button" aria-selected={tab === 'graph'} onClick={() => setTab('graph')}>Knowledge graph</button>
         </div>
+        {removed && <p className="lime small" role="status">{removed}</p>}
         {tab === 'register'
-          ? register.data ? <RegisterTable data={register.data} level={top} /> : !register.error && <div className="notice">Loading the register…</div>
+          ? register.data
+            ? <RegisterTable data={register.data} level={top} onRemove={me.admin ? remove : undefined} />
+            : !register.error && <div className="notice">Loading the register…</div>
           : graph.error ? <div className="notice error" role="alert">{explain(graph.error)}</div>
             : graph.data ? <GraphView graph={graph.data} /> : <div className="notice">Loading the graph…</div>}
+        {me.admin && <DangerZone onDone={reload} />}
       </main>
     </Frame>
   )
@@ -172,9 +184,20 @@ function JobPanel({ job, level }: { job: Job | null; level: string }) {
   )
 }
 
-function RegisterTable({ data, level }: { data: Register; level: string }) {
+type RemoveFn = (source: string) => Promise<void>
+
+function RegisterTable({ data, level, onRemove }: { data: Register; level: string; onRemove?: RemoveFn }) {
   const [f, setF] = useState<Filters>({ department: ALL, type: ALL, latestOnly: false })
   const rows = filterDocs(data.documents, f)
+  if (!data.documents.length) {
+    return (
+      <div className="empty">
+        <h1>No documents yet</h1>
+        <p className="muted">{onRemove ? 'Add PDFs above: each one shows its steps while it goes in.'
+          : 'An administrator has not added any documents you may see.'}</p>
+      </div>
+    )
+  }
   return (
     <section className="section" aria-label="Document register">
       <div className="filters">
@@ -195,7 +218,7 @@ function RegisterTable({ data, level }: { data: Register; level: string }) {
       </div>
       <div className="scroll">
         <table className="table register">
-          <thead><tr><th>Doc no.</th><th>Title</th><th>Type</th><th>Rev</th><th>Effective</th><th>Status</th><th>Access</th></tr></thead>
+          <thead><tr><th>Doc no.</th><th>Title</th><th>Type</th><th>Rev</th><th>Effective</th><th>Status</th><th>Access</th>{onRemove && <th />}</tr></thead>
           <tbody>
             {rows.map((d) => {
               const url = `${API_BASE}/documents/${encodeURIComponent(d.source)}/file?access_level=${level}`
@@ -208,12 +231,108 @@ function RegisterTable({ data, level }: { data: Register; level: string }) {
                   <td>{d.date ?? '–'}</td>
                   <td className={d.is_latest ? undefined : 'red'}>{capital(d.status)}</td>
                   <td>{capital(d.access_level)}</td>
+                  {onRemove && <td className="nowrap" onClick={(e) => e.stopPropagation()}><RemoveButton source={d.source} label={`${d.doc_no} rev ${d.version}`} onRemove={onRemove} /></td>}
                 </tr>
               )
             })}
           </tbody>
         </table>
       </div>
+    </section>
+  )
+}
+
+/** A trash icon; one click asks inline ("Remove?"), a second removes. No browser dialog. */
+function RemoveButton({ source, label, onRemove }: { source: string; label: string; onRemove: RemoveFn }) {
+  const [asking, setAsking] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  if (!asking) {
+    return (
+      <button type="button" className="icon-btn" aria-label={`Remove ${label}`} title="Remove from the knowledge base"
+        onClick={() => setAsking(true)}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+        </svg>
+      </button>
+    )
+  }
+  return (
+    <span className="inline-form">
+      <button type="button" className="btn-red" onClick={() => void onRemove(source).catch((e) => setProblem(explain(e)))}>Remove</button>
+      <button type="button" className="link small" onClick={() => setAsking(false)}>Keep</button>
+      {problem && <span className="red small" role="alert">{problem}</span>}
+    </span>
+  )
+}
+
+const RESET_STAGES: Record<string, string> = { clear: 'Clear index and facts', files: 'Move uploaded files', samples: 'Sample documents' }
+
+/** Admin only: empty the shared knowledge base (to test with your own PDFs) or put the samples back. */
+function DangerZone({ onDone }: { onDone: () => void }) {
+  const [mode, setMode] = useState<'empty' | 'samples' | null>(null)
+  const [word, setWord] = useState('')
+  const [job, setJob] = useState<Job | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+  const busy = job?.status === 'queued' || job?.status === 'running'
+
+  async function start() {
+    if (!mode) return
+    setProblem(null)
+    try {
+      let next = await apiSend<Job>('POST', '/admin/reset', { mode, confirm: word })
+      setMode(null)
+      setWord('')
+      while (alive.current) {
+        setJob(next)
+        if (next.status === 'done' || next.status === 'failed') break
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+        next = await apiGet<Job>(`/jobs/${next.job_id}`)
+      }
+      if (alive.current) onDone()
+    } catch (error) {
+      if (alive.current) setProblem(explain(error).replace(/^\d+: /, ''))
+    }
+  }
+
+  return (
+    <section className="danger" aria-label="Danger zone">
+      <h2>Danger zone</h2>
+      <p className="muted">Start from a clean knowledge base to test with your own documents, or put the sample documents
+        back. Uploaded files are moved to <span className="mono">data/removed</span>, never deleted. Saved chats and
+        accounts are kept.</p>
+      <div className="actions-row">
+        <button type="button" className="btn-outline" disabled={busy} aria-pressed={mode === 'empty'} onClick={() => setMode('empty')}>Empty the knowledge base</button>
+        <button type="button" className="btn-outline" disabled={busy} aria-pressed={mode === 'samples'} onClick={() => setMode('samples')}>Restore the sample documents</button>
+      </div>
+      {mode && (
+        <form className="inline-form confirm" aria-label="Confirm reset" onSubmit={(e) => { e.preventDefault(); void start() }}>
+          <label className="small">{mode === 'empty' ? 'Every document leaves the search index and the facts database.' : 'Everything is cleared, then the samples go in again.'}
+            {' '}Type <b className="mono">RESET</b> to confirm:{' '}
+            <input value={word} onChange={(e) => setWord(e.target.value)} aria-label="Type RESET to confirm" autoFocus />
+          </label>
+          <button type="submit" className="btn-red" disabled={word !== 'RESET'}>{mode === 'empty' ? 'Empty it' : 'Restore'}</button>
+          <button type="button" className="link small" onClick={() => { setMode(null); setWord('') }}>Cancel</button>
+        </form>
+      )}
+      {problem && <p className="red small" role="alert">{problem}</p>}
+      {job && (
+        <div className={`job${job.status === 'failed' ? ' failed' : ''}`} aria-live="polite" aria-label="Reset progress">
+          <div className="job-head"><span className="strong">{job.file}</span>
+            <span className={job.status === 'failed' ? 'red strong' : 'lime strong'}>{capital(job.status)}</span></div>
+          <ol className="stages">
+            {job.stages.map((s) => (
+              <li key={s.stage} className={s.status}><i aria-hidden="true" /><strong>{RESET_STAGES[s.stage] ?? s.stage}</strong>
+                <span>{s.detail || s.status}</span></li>
+            ))}
+          </ol>
+          {job.error && <p className="red small">{job.error}</p>}
+        </div>
+      )}
     </section>
   )
 }

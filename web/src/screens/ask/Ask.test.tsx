@@ -157,6 +157,18 @@ describe('Ask', () => {
     expect(screen.getByRole('button', { name: 'Ask' })).toBeInTheDocument()
   })
 
+  it('a failed answer offers Retry, which asks the same question again', async () => {
+    let first = true
+    const server = fakeServer(() => { if (first) { first = false; return 500 } return sql })
+    renderAsk()
+    await askQ(Q)
+    expect(await screen.findByText('The answer failed')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Helpful' })).toBeInTheDocument()
+    expect(screen.queryByText('The answer failed')).not.toBeInTheDocument()
+    expect(server.asked().map((b) => b.question)).toEqual([Q, Q])
+  })
+
   it('rename and delete a chat from the sidebar, with a confirmation before deleting', async () => {
     const server = fakeServer()
     renderAsk()

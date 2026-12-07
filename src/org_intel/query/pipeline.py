@@ -18,10 +18,10 @@ from org_intel.query.answerer import Answerer, source_blocks
 from org_intel.query.ids import find_ids
 from org_intel.query.retriever import Candidate, Retriever, allowed_levels
 from org_intel.query.rewriter import QuestionRewriter, Turn
-from org_intel.query.router import SEARCH, SQL, SUMMARY
+from org_intel.query.router import CHAT, SEARCH, SQL, SUMMARY
 from org_intel.query.sql_route import SqlOutcome, format_rows
 from org_intel.query.trace import (ANSWERED, DECLINED, FALLBACK, PASSAGES_FOUND, RERANKED, REWRITTEN, ROUTED,
-                                   UNDERSTOOD, NoTrace, TraceListener)
+                                   SUGGESTED, UNDERSTOOD, NoTrace, TraceListener)
 
 NOT_FOUND_MESSAGE = "Not found in the documents."
 
@@ -52,11 +52,14 @@ class Answer:
     citations: list[Citation] = field(default_factory=list)
     declined_reason: str | None = None
     debug: dict[str, Any] = field(default_factory=dict)
-    route: str = SEARCH  # which route produced the answer (or the decline): sql | summary | search
+    route: str = SEARCH  # which route produced the answer (or the decline): sql | summary | search | chat
     rewritten_question: str | None = None  # M8: the standalone question a follow-up became; None for a new chat
     # M8: the exact text the model answered from (numbered passages, or the SQL rows). Used by the faithfulness
     # judge; left out of to_dict, so the API response doesn't grow.
     evidence: list[str] = field(default_factory=list, repr=False)
+    # M12: on a decline, the closest passages anyway (scored above retrieval.related_threshold), so the person can
+    # judge for themselves. Never used to write the answer.
+    related: list[Citation] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -109,10 +112,19 @@ class SqlAnswerer(Protocol):
     def answer(self, question: str, levels: list[str], trace: TraceListener | None = None) -> SqlOutcome: ...
 
 
+class ChatReply(Protocol):
+    def reply(self, question: str, history: list[Turn], levels: list[str]) -> str | None: ...
+
+
+class FollowUps(Protocol):
+    def suggest(self, question: str, answer: str, evidence: list[str]) -> list[str]: ...
+
+
 class QueryPipeline:
     def __init__(self, retriever: Retriever, reranker: Reranker, answerer: Answerer, config: ClientConfig,
                  router: QuestionRouter | None = None, sql_route: SqlAnswerer | None = None,
-                 rewriter: QuestionRewriter | None = None) -> None:
+                 rewriter: QuestionRewriter | None = None, chat: ChatReply | None = None,
+                 suggester: FollowUps | None = None) -> None:
         self._retriever = retriever
         self._reranker = reranker
         self._answerer = answerer
@@ -120,6 +132,8 @@ class QueryPipeline:
         self._router = router  # None, or routing.enabled false: every question goes to search (M5 behaviour)
         self._sql = sql_route
         self._rewriter = rewriter  # None: history is ignored (no conversation memory)
+        self._chat = chat  # M12: None = the router's "chat" route falls back to search
+        self._suggester = suggester  # M12: None = no suggested follow-ups
 
     @property
     def routing_on(self) -> bool:
@@ -131,9 +145,10 @@ class QueryPipeline:
         return level, allowed_levels(level, self._config.retrieval.access_levels)
 
     def ask(self, question: str, access_level: str | None = None, history: list[Turn] | None = None,
-            trace: TraceListener | None = None) -> Answer:
+            trace: TraceListener | None = None, suggest: bool = False) -> Answer:
         """`history`: earlier turns of the conversation (M8). Empty or None = a new chat: no rewrite call.
-        `trace`: optional listener told about every step as it happens (M8, /ask/stream)."""
+        `trace`: optional listener told about every step as it happens (M8, /ask/stream).
+        `suggest`: after the answer, emit SUGGESTED with follow-up questions (M12; the chat page asks for them)."""
         trace = trace or NoTrace()
         level, levels = self.levels_for(access_level)  # unknown level: fail before any work
         trace.emit(UNDERSTOOD, question=question, access_level=level, levels=levels,
@@ -146,17 +161,21 @@ class QueryPipeline:
             rewritten = question = rewrite.question
             debug["rewrite"] = rewrite.status
             trace.emit(REWRITTEN, typed=typed, question=question, status=rewrite.status)
-        answer = self._ask(question, levels, level, debug, trace)
+        answer = self._ask(question, levels, level, debug, trace, history or [])
         answer.question, answer.rewritten_question = typed, rewritten
         final = answer.to_dict()
         if answer.found:
             trace.emit(ANSWERED, route=answer.route, answer=final)
         else:
             trace.emit(DECLINED, route=answer.route, reason=answer.declined_reason, answer=final)
+        if suggest and answer.found and answer.evidence and self._suggester is not None:
+            questions = self._suggester.suggest(question, answer.answer, answer.evidence)
+            if questions:
+                trace.emit(SUGGESTED, questions=questions)
         return answer
 
     def _ask(self, question: str, levels: list[str], level: str, debug: dict[str, Any],
-             trace: TraceListener) -> Answer:
+             trace: TraceListener, history: list[Turn] | None = None) -> Answer:
         """Today's steps (M4-M6) on a question that stands on its own."""
         codes = find_ids(question, self._config.retrieval.id_patterns)
         unknown = self._retriever.unknown_ids(codes)
@@ -166,8 +185,16 @@ class QueryPipeline:
 
         route = self._router.route(question) if self.routing_on else SEARCH
         debug["route"] = route
+        if route == CHAT and codes:
+            route = debug["route"] = SEARCH  # a question naming a part or document code is never small talk
         trace.emit(ROUTED, route=route, routing_on=self.routing_on, codes=codes, unknown_codes=unknown)
-        if route == SQL and self._sql is not None:
+        if route == CHAT:
+            reply = self._chat.reply(question, history or [], levels) if self._chat is not None else None
+            if reply:
+                return Answer(question, True, reply, debug=debug, route=CHAT)
+            debug["fallback"] = "chat:needs_search"
+            trace.emit(FALLBACK, from_route=CHAT, reason="needs_search", to_route=SEARCH)
+        elif route == SQL and self._sql is not None:
             outcome = self._sql.answer(question, levels, trace)
             debug.update(outcome.debug())
             if outcome.answer:
@@ -207,16 +234,16 @@ class QueryPipeline:
         trace.emit(RERANKED, top=debug["sources"], best_score=top[0].rerank_score, threshold=threshold,
                    passed=top[0].rerank_score >= threshold)
         if top[0].rerank_score < threshold:
-            return self._decline(question, LOW_SCORE, debug)
+            return self._with_related(self._decline(question, LOW_SCORE, debug), top)
 
         parsed = self._answerer.answer(question, top)
         if parsed.invalid:
             debug["invalid_citations"] = parsed.invalid
         if parsed.not_found:
-            return self._decline(question, LLM_NOT_FOUND, debug)
+            return self._with_related(self._decline(question, LLM_NOT_FOUND, debug), top)
         if not parsed.cited:
             debug["uncited_answer"] = parsed.text
-            return self._decline(question, NO_CITATION, debug)
+            return self._with_related(self._decline(question, NO_CITATION, debug), top)
 
         citations = [_citation(n, top[n - 1]) for n in parsed.cited]
         evidence = source_blocks(top, self._config.answer.max_chunk_chars)
@@ -245,6 +272,21 @@ class QueryPipeline:
     def rerank(self, question: str, candidates: list[Candidate]) -> list[Candidate]:
         """The best top_n candidates, best first (what the LLM gets)."""
         return self.rerank_all(question, candidates)[: self._config.retrieval.top_n]
+
+    def _with_related(self, answer: Answer, top: list[Candidate]) -> Answer:
+        """M12: add the closest passages (one per document, best first) to a decline, when any score high enough."""
+        bar, limit = self._config.retrieval.related_threshold, self._config.retrieval.related_max
+        if bar is None or not limit:
+            return answer
+        seen: set[str] = set()
+        for c in top:
+            if c.rerank_score is None or c.rerank_score < bar or c.source in seen:
+                continue
+            seen.add(c.source)
+            answer.related.append(_citation(len(answer.related) + 1, c))
+            if len(answer.related) == limit:
+                break
+        return answer
 
     @staticmethod
     def _decline(question: str, reason: str, debug: dict[str, Any]) -> Answer:
