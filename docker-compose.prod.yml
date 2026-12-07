@@ -15,6 +15,7 @@ x-app: &app
     POSTGRES_PORT: "5432"
     NEO4J_URI: bolt://neo4j:7687
     API_DOCS: "false"
+    SESSION_COOKIE_SECURE: "true"       # M12: the login cookie travels over HTTPS only
   volumes:
     - ./data:/app/data                  # samples, the NVIDIA cache and uploaded files: survive restarts
     - ./eval/results:/app/eval/results  # scorecards for the Proof screen
@@ -26,11 +27,6 @@ services:
     image: org-intel-web:latest
     environment:
       SITE_HOST: ${SITE_HOST:?Set SITE_HOST in .env}
-      API_KEY: ${API_KEY:?Set API_KEY in .env}
-      LOGIN_OWNER_USER: ${LOGIN_OWNER_USER:?Set LOGIN_OWNER_USER in .env}
-      LOGIN_OWNER_HASH: ${LOGIN_OWNER_HASH:?Set LOGIN_OWNER_HASH in .env (./dev.ps1 deploy hash)}
-      LOGIN_TESTER_USER: ${LOGIN_TESTER_USER:?Set LOGIN_TESTER_USER in .env}
-      LOGIN_TESTER_HASH: ${LOGIN_TESTER_HASH:?Set LOGIN_TESTER_HASH in .env (./dev.ps1 deploy hash)}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"

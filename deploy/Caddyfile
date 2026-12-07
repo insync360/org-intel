@@ -1,30 +1,25 @@
 # Caddy in front of everything (M10). Every value comes from the server's .env via docker-compose.prod.yml.
 #   SITE_HOST   a hostname: HTTPS certificate from Let's Encrypt (localhost: Caddy's own local certificate)
-#   LOGIN_*     who may log in (bcrypt hashes, made with ./dev.ps1 deploy hash)
-#   API_KEY     added to /api calls here, on the server; the browser never sees it
+# M12: people sign in inside the app (POST /api/auth/login sets an HttpOnly cookie). Caddy no longer asks for a
+# password or adds the API key: every API call is checked by the API itself, as the signed-in person.
 
 {$SITE_HOST} {
 	encode zstd gzip
 
-	# One login for the whole site: pages, /api, PDFs and /classic
-	basic_auth {
-		{$LOGIN_OWNER_USER} {$LOGIN_OWNER_HASH}
-		{$LOGIN_TESTER_USER} {$LOGIN_TESTER_HASH}
-	}
-
-	# /api/ask -> api:8000/ask, with the key added (it replaces any X-API-Key the browser sends)
+	# /api/ask -> api:8000/ask. The browser's own X-API-Key header is dropped: from outside, only a login works
 	handle_path /api/* {
 		reverse_proxy api:8000 {
-			header_up X-API-Key {$API_KEY}
-			header_up -Authorization
+			header_up -X-API-Key
 		}
 	}
 
-	# The Streamlit page (M7) until the Ask screen exists; it sends the key itself, server side
+	# The Streamlit page (M7): only for people signed in to the app (the API checks the cookie)
 	handle /classic* {
-		reverse_proxy streamlit:8501 {
-			header_up -Authorization
+		forward_auth api:8000 {
+			uri /auth/check
+			header_up -X-API-Key
 		}
+		reverse_proxy streamlit:8501
 	}
 
 	# The web app: unknown paths get index.html, so /proof and /how work on reload

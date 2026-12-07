@@ -8,6 +8,7 @@
 #   install   create .venv and install the project
 #   smoke     one call per NVIDIA model (add --models to list catalog IDs)
 #   samples   regenerate the synthetic PDFs (data/samples) and eval/golden.yaml
+#   users     who can sign in (M12): users [list|add <name> --role R|password <name>|role <name> R|disable|enable]
 #   ingest    ingest data/samples into Milvus + Postgres (or: ./dev.ps1 ingest <folder> [--rebuild])
 #   ask       ask a question: ./dev.ps1 ask "What is the torque for HX-4421?" [--access confidential]
 #   eval      run the golden questions -> eval/results/  [--ids Q01,Q17] [--no-judge] [--router on|off] [--memory on|off] [--no-cache]
@@ -38,6 +39,7 @@ switch ($Command) {
     "test-all" { & $Py -m pytest -m "integration or not integration" }
     "smoke"    { & $Py scripts\smoke_nvidia.py @Rest }
     "samples"  { & $Py scripts\generate_samples.py @Rest }
+    "users"    { & $Py scripts\users.py @Rest }
     "ingest"   { $a = @($Rest | Where-Object { $_ }); if (-not $a -or $a[0].StartsWith("--")) { $a = @("data\samples") + $a }; & $Py scripts\ingest.py @a }
     "ask"      { & $Py scripts\ask.py @Rest }
     "eval"     { & $Py scripts\evaluate.py @Rest }

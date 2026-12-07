@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { Answer } from '../../api/types'
 import { parseRecordedStream } from '../../api/sse'
 import sql from '../../test/fixtures/stream-sql.txt?raw'
-import { blocks, declineText, withCitationMarks, fileUrl, historyFor, inlineParts, recordRows, sourceCards, type Turn } from './askModel'
+import {
+  blocks, copyText, declineText, fileUrl, groupChats, inlineParts, recordRows, sourceCards, suggestionsOf, turnsFromChat,
+  withCitationMarks, type Turn,
+} from './askModel'
+import type { StoredMessage } from '../../api/types'
 
 const events = parseRecordedStream(sql)
 const answer = events[events.length - 1].answer as Answer
@@ -36,9 +40,33 @@ describe('askModel', () => {
     expect(rows.Time).toMatch(/^\d+\.\d\d s$/)
   })
 
-  it('history: only answered turns, question and answer text', () => {
-    const pending: Turn = { ...turn, id: 2, answer: undefined }
-    expect(historyFor([turn, pending])).toEqual([{ question: answer.question, answer: answer.answer }])
+  it('a saved chat comes back as turns with its route, level and rating', () => {
+    const stored = { id: 9, question: answer.question, answer, events, access_level: 'internal', feedback: -1, comment: null,
+      created_at: '2026-01-01T00:00:00Z' } as StoredMessage
+    const [t] = turnsFromChat([stored], 'Quality engineer')
+    expect(t).toMatchObject({ question: answer.question, level: 'internal', messageId: 9, feedback: -1, roleLabel: 'Quality engineer' })
+    expect(t.events).toBe(events)
+  })
+
+  it('groups chats by day, newest first', () => {
+    const now = new Date('2026-12-08T15:00:00')
+    const at = (iso: string, id: string) => ({ id, title: id, created_at: iso, updated_at: iso })
+    const groups = groupChats([at('2026-12-01T10:00:00', 'week'), at('2026-12-08T09:00:00', 'today'),
+      at('2026-12-07T20:00:00', 'yesterday'), at('2026-10-01T10:00:00', 'old'), at('2026-12-08T14:00:00', 'today2')], now)
+    expect(groups.map((g) => [g.label, g.chats.map((c) => c.id)])).toEqual([
+      ['Today', ['today2', 'today']], ['Yesterday', ['yesterday']], ['Previous 7 days', ['week']], ['Older', ['old']]])
+  })
+
+  it('copy gives the answer with plain hyphens, then numbered sources', () => {
+    const text = copyText(answer)
+    expect(text).toMatch(/CTR-2026-003 \[1\]/)
+    expect(text).toContain(['', '', 'Sources:', '[1] CTR-2026-003'].join(String.fromCharCode(10)))
+  })
+
+  it('suggested questions come from the suggested event', () => {
+    expect(suggestionsOf(turn)).toEqual([])
+    const withSuggestions: Turn = { ...turn, events: [...events, { step: 'suggested', elapsed_ms: 1, questions: ['When does it end?'] }] }
+    expect(suggestionsOf(withSuggestions)).toEqual(['When does it end?'])
   })
 
   it('one source card per document, and a file link at the cited page and level', () => {

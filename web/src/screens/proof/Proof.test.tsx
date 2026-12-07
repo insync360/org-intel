@@ -25,8 +25,8 @@ it('says plainly when the API is down', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the API')
 })
 
-it('says when the key is refused', async () => {
-  mockApi({ '/eval/compare': 401, '/eval/latest?label=router-on': 401 })
+it('says plainly when the API has a problem', async () => {
+  mockApi({ '/eval/compare': 500, '/eval/latest?label=router-on': 500 })
   renderAt(<Proof />, '/proof')
-  expect(await screen.findByRole('alert')).toHaveTextContent('API_KEY')
+  expect(await screen.findByRole('alert')).toHaveTextContent('The API had a problem (500)')
 })

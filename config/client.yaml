@@ -125,6 +125,19 @@ uploads:                 # M8: POST /documents (the Knowledge page's "Add docume
   allowed_extensions: [".pdf"]    # only extensions an extractor can read
   jobs_kept: 50                   # finished upload jobs remembered for GET /jobs/{id} (in memory)
 
+accounts:                # M12: in-app login (users in Postgres, schema "app"; ./dev.ps1 users to manage them)
+  session_days: 7                 # a login lasts this long; signing out ends it at once
+  max_failed_logins: 5            # wrong passwords in a row (per username, and per address) ...
+  lockout_minutes: 15             # ... then that one waits this long
+  cookie_name: kb_session
+  min_password_chars: 10
+  owner_role: Administrator       # first start, empty users table: LOGIN_OWNER_* in .env becomes this role ...
+  tester_role: Quality engineer   # ... and LOGIN_TESTER_* this one (the same bcrypt hashes Caddy used)
+
+chats:                   # M12: saved conversations
+  title_chars: 60                 # a new chat is named after its first question, cut to this length
+  list_limit: 200                 # chats listed in the sidebar, newest first
+
 evaluation:
   golden_path: eval/golden.yaml
   results_dir: eval/results     # scorecards are committed, so the history lives in git
@@ -158,9 +171,10 @@ ui:                      # M7: the demo web page (./dev.ps1 ui); it calls POST /
   # M9: the showcase web app (web/). Everything client-specific it shows comes from here, via GET /app/config
   brand: SoftNeurons
   site: "Kestrel Thermal, Plant 2"
-  roles:                          # "Asking as": each role asks at one access level
+  roles:                          # M12: every user has one role; it sets what they may see (the server decides)
     - { label: Quality engineer, access_level: internal }
     - { label: Procurement manager, access_level: confidential }
+    - { label: Administrator, access_level: confidential, admin: true }   # manages people and documents
   default_role: Procurement manager
   failure_type_labels:            # Proof: question types, in the order shown
     numbers: Numbers and totals

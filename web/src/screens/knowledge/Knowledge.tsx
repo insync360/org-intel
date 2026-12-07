@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { API_BASE, apiGet, apiUpload, explain } from '../../api/client'
 import type { Job, Register } from '../../api/types'
 import { useApi } from '../../api/useApi'
+import { useAuth } from '../../auth/auth'
 import { useConfig } from '../../config'
 import type { Graph } from '../../graph/graphModel'
 import { GraphView } from '../../graph/GraphView'
@@ -16,8 +17,7 @@ export const POLL_MS = 500
 
 /** Knowledge: what the system holds, how a new document goes in, and the graph the facts make. */
 export function Knowledge() {
-  const config = useConfig()
-  const top = config.access_levels[config.access_levels.length - 1] // the owner's page: every document
+  const { me, level: top } = useAuth() // the server shows only what this person (or admin's "view as") may see
   const [version, setVersion] = useState(0) // bumped when an upload finishes, to load the register and graph again
   const register = useApi<Register>(`/documents?access_level=${top}&v=${version}`)
   const graph = useApi<Graph>(`/graph?access_level=${top}&v=${version}`)
@@ -39,7 +39,9 @@ export function Knowledge() {
             ))}
           </div>
         )}
-        <Intake top={top} onDone={() => setVersion((v) => v + 1)} />
+        {me.admin
+          ? <Intake top={top} onDone={() => setVersion((v) => v + 1)} />
+          : <p className="notice">You see the documents a {me.role.toLowerCase()} may see. Only an administrator can add or remove documents.</p>}
         <div className="subtabs" role="tablist" aria-label="Knowledge views">
           <button role="tab" type="button" aria-selected={tab === 'register'} onClick={() => setTab('register')}>Document register</button>
           <button role="tab" type="button" aria-selected={tab === 'graph'} onClick={() => setTab('graph')}>Knowledge graph</button>

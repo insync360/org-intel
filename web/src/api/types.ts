@@ -71,6 +71,21 @@ export type Answer = {
   route: string
   rewritten_question: string | null
   debug: Record<string, unknown>
+  /** M12: when declined, the closest passages the person may see (the documents mention it but don't answer). */
+  related?: Citation[]
+}
+
+/** M12: a saved chat (GET /chats) and one stored turn (GET /chats/{id}). */
+export type ChatSummary = { id: string; title: string; created_at: string; updated_at: string }
+export type StoredMessage = {
+  id: number
+  question: string
+  answer: Answer
+  events: TraceEvent[]
+  access_level: string
+  feedback: number | null
+  comment: string | null
+  created_at: string
 }
 
 /** One server-sent event from /ask/stream: `step` names it; the rest depends on the step. */

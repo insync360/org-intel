@@ -53,6 +53,17 @@ class Settings(BaseSettings):
     # POST /documents saves uploads to upload_dir. Not secrets.
     documents_dir: Path = Path("data/samples")
     upload_dir: Path = Path("data/uploads")
+    # M12: where removed documents and reset uploads are moved to (never deleted, so a reset can be undone)
+    removed_dir: Path = Path("data/removed")
+
+    # M12: the first users, made when the users table is empty (bcrypt hashes: ./dev.ps1 deploy hash).
+    # The same names Caddy used in M10, so existing passwords keep working. After that, users live in Postgres.
+    login_owner_user: str | None = None
+    login_owner_hash: SecretStr | None = None
+    login_tester_user: str | None = None
+    login_tester_hash: SecretStr | None = None
+    # M12: send the login cookie over HTTPS only. true on the server; false for http://127.0.0.1 on the laptop
+    session_cookie_secure: bool = False
 
 
 @lru_cache

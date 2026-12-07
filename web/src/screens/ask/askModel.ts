@@ -1,4 +1,4 @@
-import type { Answer, Citation, TraceEvent } from '../../api/types'
+import type { Answer, ChatSummary, Citation, StoredMessage, TraceEvent } from '../../api/types'
 
 /** One question in the chat, with everything that happened while it was answered. */
 export type Turn = {
@@ -9,6 +9,10 @@ export type Turn = {
   events: TraceEvent[]
   answer?: Answer
   error?: string
+  stopped?: boolean // the person pressed Stop: shown, but not saved
+  messageId?: number // set once the turn is saved (feedback needs it)
+  saveFailed?: boolean
+  feedback?: number | null
 }
 
 export type Inline = { text: string } | { strong: string } | { cite: number }
@@ -67,7 +71,8 @@ export function recordRows(turn: Turn): [string, string][] {
   const a = turn.answer
   if (!a) return []
   const tables = (turn.events.find((e) => e.step === 'sql_written')?.tables as string[] | undefined) ?? []
-  const from = a.route === 'sql' ? `${capital(tables[0] ?? 'database')} table` : a.route === 'summary' ? 'Document summaries' : 'Document passages'
+  const from = a.route === 'sql' ? `${capital(tables[0] ?? 'database')} table` : a.route === 'summary' ? 'Document summaries'
+    : a.route === 'chat' ? 'General conversation' : 'Document passages'
   const docs = new Set(a.citations.map((c) => c.doc_no)).size
   const final = turn.events.find((e) => e.step === 'answered' || e.step === 'declined')
   return [
@@ -91,12 +96,47 @@ export function declineText(answer: Answer): string {
   }
 }
 
-/** The earlier turns sent with a follow-up (the API keeps no memory: the page sends it). */
-export function historyFor(turns: Turn[]): { question: string; answer: string }[] {
-  return turns
-    .filter((t) => t.answer)
-    .map((t) => ({ question: t.question, answer: (t.answer as Answer).answer.slice(0, 4000) }))
-    .slice(-20)
+/** A saved chat, back as turns: the same answer, route and rating as when it was asked. */
+export function turnsFromChat(messages: StoredMessage[], roleLabel: string): Turn[] {
+  return messages.map((m, i) => ({
+    id: -(i + 1), // saved turns get negative ids; new ones count up from 1
+    question: m.question,
+    level: m.access_level,
+    roleLabel,
+    events: m.events,
+    answer: m.answer,
+    messageId: m.id,
+    feedback: m.feedback,
+  }))
+}
+
+/** Suggested next questions the server sent after the answer (M12), if any. */
+export function suggestionsOf(turn: Turn): string[] {
+  const e = turn.events.find((x) => x.step === 'suggested')
+  return Array.isArray(e?.questions) ? (e.questions as unknown[]).map(String) : []
+}
+
+/** The sidebar: chats grouped Today / Yesterday / Previous 7 days / Older, newest first. */
+export function groupChats(chats: ChatSummary[], now: Date = new Date()): { label: string; chats: ChatSummary[] }[] {
+  const day = 86_400_000
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const groups: [string, (t: number) => boolean][] = [
+    ['Today', (t) => t >= today],
+    ['Yesterday', (t) => t >= today - day && t < today],
+    ['Previous 7 days', (t) => t >= today - 7 * day && t < today - day],
+    ['Older', (t) => t < today - 7 * day],
+  ]
+  const sorted = [...chats].sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  return groups
+    .map(([label, test]) => ({ label, chats: sorted.filter((c) => test(new Date(c.updated_at).getTime())) }))
+    .filter((g) => g.chats.length)
+}
+
+/** What "Copy" puts on the clipboard: the answer, then its sources by number. */
+export function copyText(answer: Answer): string {
+  const text = withCitationMarks(answer.answer, answer.citations).replace(/\*\*/g, '').replace(/‑/g, '-')
+  const sources = sourceCards(answer).map((c) => `[${c.n}] ${c.doc_no}${c.version ? ` Rev ${c.version}` : ''}, page ${c.page}: ${c.title}`)
+  return sources.length ? `${text}\n\nSources:\n${sources.join('\n')}` : text
 }
 
 /** One card per document cited, in citation order. */

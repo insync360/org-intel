@@ -18,6 +18,7 @@ dependencies = [
     "neo4j>=5.20",
     "pypdf>=5.0",
     "httpx>=0.27",  # NVIDIA clients (M10: was only in the dev/ui extras)
+    "bcrypt>=4.1",  # M12: login passwords (the same hashes Caddy used)
 ]
 
 [project.optional-dependencies]

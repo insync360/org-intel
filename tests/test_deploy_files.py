@@ -56,13 +56,20 @@ def test_no_literal_secrets_in_the_compose_file() -> None:
                 assert "${" in str(value), f"{name}.{key} must come from .env"
 
 
-def test_caddy_asks_for_a_login_and_adds_the_key_server_side() -> None:
-    assert "basic_auth" in CADDYFILE
-    assert "{$LOGIN_OWNER_HASH}" in CADDYFILE and "{$LOGIN_TESTER_HASH}" in CADDYFILE
-    assert "header_up X-API-Key {$API_KEY}" in CADDYFILE
+def test_caddy_leaves_the_login_to_the_app_and_never_adds_the_key() -> None:
+    """M12: people sign in inside the app. Caddy passes /api through, drops any X-API-Key the browser sends,
+    and lets /classic through only for signed-in people (forward_auth asks the API)."""
+    assert "basic_auth" not in CADDYFILE
+    assert "{$API_KEY}" not in CADDYFILE
+    assert "header_up -X-API-Key" in CADDYFILE
     assert "reverse_proxy api:8000" in CADDYFILE and "reverse_proxy streamlit:8501" in CADDYFILE
-    # the login block comes before every route, so nothing is served without it
-    assert CADDYFILE.index("basic_auth") < CADDYFILE.index("handle")
+    classic = CADDYFILE[CADDYFILE.index("handle /classic"):]
+    assert classic.index("forward_auth api:8000") < classic.index("reverse_proxy streamlit:8501")
+    assert "uri /auth/check" in classic
+
+
+def test_the_login_cookie_is_https_only_on_the_server() -> None:
+    assert SERVICES["api"]["environment"]["SESSION_COOKIE_SECURE"] == "true"
 
 
 def test_docker_builds_never_see_env_files_or_data() -> None:
@@ -73,5 +80,5 @@ def test_docker_builds_never_see_env_files_or_data() -> None:
 def test_new_setting_names_are_documented() -> None:
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
     for name in ("SITE_HOST", "LOGIN_OWNER_USER", "LOGIN_OWNER_HASH", "LOGIN_TESTER_USER", "LOGIN_TESTER_HASH",
-                 "DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_KEY_PATH", "DEPLOY_DIR"):
+                 "SESSION_COOKIE_SECURE", "DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_KEY_PATH", "DEPLOY_DIR"):
         assert re.search(rf"^{name}=", example, re.M), name

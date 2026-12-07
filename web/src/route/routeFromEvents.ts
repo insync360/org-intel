@@ -136,9 +136,9 @@ export function routeFromEvents(events: TraceEvent[], context: RouteContext = {}
     }
   }
 
-  const last = events[events.length - 1]
-  const outcome = !last ? 'running' : last.step === 'answered' ? 'answered' : last.step === 'declined' ? 'declined'
-    : last.step === 'error' ? 'error' : 'running'
+  // The final step (later events such as "saved" or "suggested" don't change the outcome)
+  const last = events.find((e) => e.step === 'answered' || e.step === 'declined' || e.step === 'error')
+  const outcome = !last ? 'running' : last.step === 'answered' ? 'answered' : last.step === 'declined' ? 'declined' : 'error'
   return { stops, notNeeded: notNeeded(stops, route), outcome, sql, seconds: last && outcome !== 'running' ? Number(seconds(last)) : null, fellBack }
 }
 

@@ -158,9 +158,10 @@ ui:                      # M7: the demo web page (./dev.ps1 ui); it calls POST /
   # M9: the showcase web app (web/). Everything client-specific it shows comes from here, via GET /app/config
   brand: SoftNeurons
   site: "Kestrel Thermal, Plant 2"
-  roles:                          # "Asking as": each role asks at one access level
+  roles:                          # M12: every user has one role; it sets what they may see (the server decides)
     - { label: Quality engineer, access_level: internal }
     - { label: Procurement manager, access_level: confidential }
+    - { label: Administrator, access_level: confidential, admin: true }   # manages people and documents
   default_role: Procurement manager
   failure_type_labels:            # Proof: question types, in the order shown
     numbers: Numbers and totals

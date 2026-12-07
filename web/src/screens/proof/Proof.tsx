@@ -12,8 +12,7 @@ export function Proof() {
   const latest = useApi<RunView>(`/eval/latest?label=${encodeURIComponent(config.proof.current)}`)
   // The latency run is the same label with "-no-cache" (scripts/evaluate.py --no-cache); optional
   const timing = useApi<RunView>(`/eval/latest?label=${encodeURIComponent(config.proof.current + '-no-cache')}`)
-  const top = config.access_levels[config.access_levels.length - 1]  // the whole register, not one role's view
-  const register = useApi<{ totals: RegisterTotals }>(`/documents?latest=true&access_level=${top}`)
+  const register = useApi<{ totals: RegisterTotals }>('/documents?latest=true')  // what this person may see
 
   const error = compare.error ?? latest.error
   if (error) return <Frame><main className="main"><div className="notice error" role="alert">{explain(error)}</div></main></Frame>

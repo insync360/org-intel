@@ -2,13 +2,12 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
-// The browser never holds the API key. The page calls /api/... on its own address; this dev server forwards
-// to the API and adds X-API-Key on the way (M10: Caddy does the same job in front of the built site).
-// API_URL and API_KEY come from the repo's .env (one folder up). No VITE_ prefix, so they never reach the bundle.
+// The page calls /api/... on its own address; this dev server forwards to the API (Caddy does it on the server).
+// M12: no API key is added any more: you sign in on the page, and the API checks the login cookie.
+// API_URL comes from the repo's .env (one folder up). No VITE_ prefix, so it never reaches the bundle.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '..', '')
   const target = (env.API_URL || 'http://127.0.0.1:8000').replace('//localhost', '//127.0.0.1') // IPv6 first is slow on Windows
-  const key = env.API_KEY ?? ''
   return {
     plugins: [react()],
     server: {
@@ -19,7 +18,6 @@ export default defineConfig(({ mode }) => {
           target,
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api/, ''),
-          headers: key ? { 'X-API-Key': key } : {},
         },
       },
     },

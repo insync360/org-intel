@@ -205,8 +205,28 @@ class ExampleQuestion(_Strict):
 
 
 class UiRole(_Strict):
-    label: str  # shown in "Asking as"
+    label: str  # a user's role (M12): it decides the access level, and admins manage people and documents
     access_level: str
+    admin: bool = False
+
+
+class AccountsConfig(_Strict):
+    """M12: in-app login. Users live in Postgres (schema `app`); each has one of ui.roles."""
+
+    session_days: float = Field(default=7, gt=0)  # a login lasts this long
+    max_failed_logins: int = Field(default=5, gt=0)  # then that username (or address) waits lockout_minutes
+    lockout_minutes: float = Field(default=15, gt=0)
+    cookie_name: str = "kb_session"
+    min_password_chars: int = Field(default=10, ge=8)
+    owner_role: str = "Administrator"  # the first users, made from LOGIN_OWNER_* / LOGIN_TESTER_* in .env
+    tester_role: str = "Quality engineer"
+
+
+class ChatsConfig(_Strict):
+    """M12: saved conversations."""
+
+    title_chars: int = Field(default=60, gt=10)  # a new chat is named after its first question, cut to this
+    list_limit: int = Field(default=200, gt=0)  # chats shown in the sidebar, newest first
 
 
 class OpenItem(_Strict):
@@ -255,6 +275,8 @@ class ClientConfig(_Strict):
     evaluation: EvaluationConfig
     graph: GraphConfig
     ui: UiConfig
+    accounts: AccountsConfig = AccountsConfig()
+    chats: ChatsConfig = ChatsConfig()
 
     @model_validator(mode="after")
     def _eval_level_is_known(self) -> "ClientConfig":
@@ -263,6 +285,11 @@ class ClientConfig(_Strict):
         for role in self.ui.roles:
             if role.access_level not in self.retrieval.access_levels:
                 raise ValueError(f"ui role '{role.label}': access level '{role.access_level}' is not in access_levels")
+        labels = {r.label for r in self.ui.roles}
+        for name in ("owner_role", "tester_role"):
+            role = getattr(self.accounts, name)
+            if self.ui.roles and role not in labels:
+                raise ValueError(f"accounts.{name} '{role}' is not one of ui.roles")
         tables = [t.structured.table for t in self.doc_types.values() if t.structured]
         if len(tables) != len(set(tables)):
             raise ValueError(f"two doc types use the same structured table: {tables}")
@@ -280,6 +307,9 @@ class ClientConfig(_Strict):
             missing = [c for c in wanted if c not in columns[part.table]]
             if missing:
                 raise ValueError(f"graph.{name}: columns {missing} are not in table '{part.table}'")
+
+    def role(self, label: str) -> UiRole | None:
+        return next((r for r in self.ui.roles if r.label == label), None)
 
     def structured_types(self) -> dict[str, StructuredConfig]:
         """{doc_type: its structured config}, only for doc types that have one."""

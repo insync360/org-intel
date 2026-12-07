@@ -1,4 +1,4 @@
-import { API_BASE, ApiError } from './client'
+import { API_BASE, ApiError, SIGNED_OUT_EVENT } from './client'
 import type { Answer, TraceEvent } from './types'
 
 export type SseMessage = { event: string; data: string }
@@ -55,13 +55,15 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
   }
 }
 
-export type AskBody = { question: string; access_level: string; history: { question: string; answer: string }[] }
+/** M12: the server reads the history from the saved chat (chat_id); a new chat has none. */
+export type AskBody = { question: string; access_level: string; chat_id?: string | null }
 
 export const FINAL_STEPS = ['answered', 'declined', 'error']
 
 /**
  * POST /ask/stream: calls onEvent for every step while the question is worked out (the live route), and resolves
- * with the final answer. An `error` event, or a stream that ends without an answer, rejects.
+ * with the final answer once the stream ends (after the answer come `suggested` and `saved`). An `error` event, or a
+ * stream that ends without an answer, rejects.
  */
 export async function askStream(body: AskBody, onEvent: (e: TraceEvent) => void, signal?: AbortSignal): Promise<Answer> {
   const response = await fetch(`${API_BASE}/ask/stream`, {
@@ -69,19 +71,23 @@ export async function askStream(body: AskBody, onEvent: (e: TraceEvent) => void,
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(body),
     signal,
+    credentials: 'same-origin',
   })
+  if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
   if (!response.ok || !response.body) {
     let message = response.statusText
     try { message = (await response.json())?.detail ?? message } catch { /* not JSON */ }
     throw new ApiError(response.status, typeof message === 'string' ? message : JSON.stringify(message))
   }
+  let answer: Answer | null = null
   for await (const message of readSse(response.body)) {
     const event = JSON.parse(message.data) as TraceEvent
     onEvent(event)
     if (event.step === 'error') throw new ApiError(500, String(event.detail ?? 'the answer failed'))
-    if (event.step === 'answered' || event.step === 'declined') return event.answer as Answer
+    if (event.step === 'answered' || event.step === 'declined') answer = event.answer as Answer
   }
-  throw new ApiError(502, 'The answer stream ended before an answer arrived')
+  if (!answer) throw new ApiError(502, 'The answer stream ended before an answer arrived')
+  return answer
 }
 
 /** Reads a recorded stream (test fixtures, the same text the server sends) into events. */

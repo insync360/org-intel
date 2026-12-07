@@ -1,135 +1,223 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { API_BASE, explain } from '../../api/client'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { API_BASE, apiGet, apiSend, explain } from '../../api/client'
 import { askStream } from '../../api/sse'
-import type { Answer, TraceEvent } from '../../api/types'
+import type { Answer, ChatSummary, Citation, StoredMessage, TraceEvent } from '../../api/types'
+import { useAuth } from '../../auth/auth'
 import { useConfig } from '../../config'
 import { routeFromEvents } from '../../route/routeFromEvents'
 import { RoutePanel } from '../../route/RoutePanel'
 import { Frame } from '../../shell/Frame'
-import { blocks, declineText, withCitationMarks, fileUrl, historyFor, inlineParts, recordRows, sourceCards, type Turn } from './askModel'
+import {
+  blocks, copyText, declineText, fileUrl, inlineParts, recordRows, sourceCards, suggestionsOf, turnsFromChat,
+  withCitationMarks, type Turn,
+} from './askModel'
+import { ChatSidebar } from './ChatSidebar'
 
-/** Ask: a chat with memory, a role switch, numbered citations, and the route each answer took. */
+/**
+ * Ask: saved chats in a sidebar, a conversation with memory, numbered citations, and the route each answer took.
+ * The URL names the chat (/c/<id>), so a reload, another tab or the back button bring it back.
+ */
 export function Ask() {
   const config = useConfig()
-  const roles = config.roles
-  const [role, setRole] = useState(roles.find((r) => r.label === config.default_role) ?? roles[0])
+  const { me, level } = useAuth()
+  const { chatId } = useParams()
+  const navigate = useNavigate()
+  const [chats, setChats] = useState<ChatSummary[] | null>(null)
   const [turns, setTurns] = useState<Turn[]>([])
   const [shown, setShown] = useState<number | null>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [routeOpen, setRouteOpen] = useState(true)
   const nextId = useRef(1)
+  const asking = useRef<number | null>(null) // the turn being answered now (Stop marks it)
   const controller = useRef<AbortController | null>(null)
+  const openChat = useRef<string | null>(null) // the chat these turns belong to (null: a new one, not saved yet)
+  const justSaved = useRef<string | null>(null) // a chat this page just created (the URL follows it; no reload)
+  const end = useRef<HTMLDivElement>(null)
+  const roleLabel = level === me.access_level ? me.role : `${me.role}, viewing as ${level}`
 
-  async function ask(question: string, level: string, roleLabel: string, earlier: Turn[]) {
+  const reloadChats = useCallback(() => {
+    apiGet<{ chats: ChatSummary[] }>('/chats').then((r) => setChats(r.chats)).catch(() => setChats([]))
+  }, [])
+  useEffect(reloadChats, [reloadChats])
+
+  // Open the chat the URL names, unless it is the one being written to right now
+  useEffect(() => {
+    const wanted = chatId ?? null
+    if (wanted && wanted === justSaved.current) return // our own new chat: its turns are already on screen
+    controller.current?.abort()
+    setBusy(false)
+    openChat.current = wanted
+    setLoadError(null)
+    if (!wanted) { setTurns([]); setShown(null); return }
+    setTurns([])
+    const abort = new AbortController()
+    apiGet<{ messages: StoredMessage[] }>(`/chats/${wanted}`, abort.signal)
+      .then((r) => {
+        const restored = turnsFromChat(r.messages, me.role)
+        setTurns(restored)
+        setShown(restored.length ? restored[restored.length - 1].id : null)
+      })
+      .catch((e) => { if (!abort.signal.aborted) setLoadError(explain(e)) })
+    return () => abort.abort()
+  }, [chatId, me.role])
+
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' }) }, [turns.length])
+
+  async function ask(question: string) {
     const id = nextId.current++
-    const turn: Turn = { id, question, level, roleLabel, events: [] }
-    setTurns([...earlier, turn])
+    asking.current = id
+    setTurns((all) => [...all, { id, question, level, roleLabel, events: [] }])
     setShown(id)
     setBusy(true)
     controller.current?.abort()
     const abort = (controller.current = new AbortController())
     const update = (change: (t: Turn) => Turn) => setTurns((all) => all.map((t) => (t.id === id ? change(t) : t)))
+    const onEvent = (e: TraceEvent) => {
+      if (e.step === 'saved') {
+        if (!e.saved) return update((t) => ({ ...t, saveFailed: true }))
+        const chat = e.chat as ChatSummary
+        update((t) => ({ ...t, messageId: Number(e.message_id), feedback: null }))
+        if (openChat.current !== chat.id) {
+          openChat.current = chat.id
+          justSaved.current = chat.id
+          navigate(`/c/${chat.id}`, { replace: !chatId })
+        }
+        reloadChats()
+        return
+      }
+      update((t) => ({
+        ...t,
+        events: [...t.events, e],
+        answer: e.step === 'answered' || e.step === 'declined' ? (e.answer as Answer) : t.answer,
+      }))
+    }
     try {
-      const answer = await askStream({ question, access_level: level, history: historyFor(earlier) },
-        (e: TraceEvent) => update((t) => ({ ...t, events: [...t.events, e] })), abort.signal)
-      update((t) => ({ ...t, answer }))
+      await askStream({ question, access_level: level, chat_id: openChat.current }, onEvent, abort.signal)
     } catch (error) {
-      if (!abort.signal.aborted) update((t) => ({ ...t, error: explain(error) }))
+      if (abort.signal.aborted) update((t) => ({ ...t, stopped: true }))
+      else update((t) => ({ ...t, error: explain(error) }))
     } finally {
       if (controller.current === abort) setBusy(false)
     }
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
+  function submit(event?: FormEvent) {
+    event?.preventDefault()
     const q = text.trim()
     if (q.length < 3 || busy) return
     setText('')
-    void ask(q, role.access_level, role.label, turns)
+    void ask(q)
   }
 
-  function switchRole(label: string) {
-    const next = roles.find((r) => r.label === label)
-    if (!next || next.label === role.label) return
-    setRole(next)
-    // The latest question again, at the new access level, with the same conversation before it
-    const last = turns[turns.length - 1]
-    if (last && !busy) void ask(last.question, next.access_level, next.label, turns.slice(0, -1))
+  function enterSends(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit() }
+  }
+
+  function stop() {
+    controller.current?.abort()
+    setBusy(false)
+    const id = asking.current
+    setTurns((all) => all.map((t) => (t.id === id && !t.messageId && !t.error ? { ...t, stopped: true } : t)))
   }
 
   function newChat() {
     controller.current?.abort()
+    openChat.current = null
     setTurns([])
     setShown(null)
     setBusy(false)
+    setLoadError(null)
+    if (chatId) navigate('/')
+  }
+
+  async function rename(id: string, title: string) {
+    await apiSend('PATCH', `/chats/${id}`, { title })
+    reloadChats()
+  }
+
+  async function remove(id: string) {
+    await apiSend('DELETE', `/chats/${id}`)
+    if (id === openChat.current) newChat()
+    reloadChats()
+  }
+
+  async function rate(turn: Turn, value: number | null, comment?: string) {
+    if (!turn.messageId) return
+    setTurns((all) => all.map((t) => (t.id === turn.id ? { ...t, feedback: value } : t)))
+    await apiSend('POST', `/messages/${turn.messageId}/feedback`, { value, comment: comment ?? null }).catch(() => {})
   }
 
   const shownTurn = turns.find((t) => t.id === shown) ?? null
   const route = useMemo(() => (shownTurn ? routeFromEvents(shownTurn.events, { roleLabel: shownTurn.roleLabel }) : null),
     [shownTurn])
-
-  const header = (
-    <>
-      <span className="muted small">Asking as</span>
-      <div className="segmented" role="group" aria-label="Asking as">
-        {roles.map((r) => (
-          <button key={r.label} type="button" aria-pressed={r.label === role.label} onClick={() => switchRole(r.label)}>
-            {r.label}
-          </button>
-        ))}
-      </div>
-      <button type="button" className="btn-white" onClick={newChat}>New chat</button>
-    </>
-  )
+  const title = chats?.find((c) => c.id === openChat.current)?.title
 
   return (
-    <Frame headerRight={header}>
-      <div className="split">
-        <main className="main chat">
-          {turns.length === 0 ? (
-            <section className="empty">
-              <h1>New conversation</h1>
-              <p className="muted">Ask about SOPs, specifications, QC reports or contracts. Follow-up questions keep the
-                context of this conversation until you start a new chat.</p>
-              <div className="examples">
-                {config.example_questions.map((q) => (
-                  <button key={q.text} type="button" className="btn-outline" onClick={() => void ask(q.text, role.access_level, role.label, [])}>
-                    {q.text}
-                  </button>
-                ))}
-              </div>
-            </section>
-          ) : (
-            turns.map((t, i) => (
-              <TurnView key={t.id} turn={t} first={i === 0} shown={t.id === shown} onShow={() => setShown(t.id)} />
-            ))
-          )}
-          {shownTurn?.answer && sourceCards(shownTurn.answer).length > 0 && (
-            <section className="section" aria-label="Sources">
-              <h2>Sources</h2>
-              <div className="sources">
-                {sourceCards(shownTurn.answer).map((c) => (
-                  <a key={c.source} className="source" href={fileUrl(c, shownTurn.level, API_BASE)} target="_blank" rel="noreferrer">
-                    <span className="cite">{c.n}</span>
-                    <span><span className="mono">{c.doc_no}</span><br /><span className="muted small">{c.title}</span></span>
-                  </a>
-                ))}
-              </div>
-            </section>
-          )}
+    <Frame>
+      <div className={`ask-layout${routeOpen ? '' : ' route-closed'}`}>
+        <ChatSidebar chats={chats} activeId={chatId ?? null} onNew={newChat} onRename={rename} onDelete={remove} />
+        <main className="main chat" aria-label="Conversation">
+          <div className="chat-head">
+            <span className="chat-title">{title ?? (turns.length ? 'New chat' : '')}</span>
+            {level !== me.access_level && <span className="tag">Viewing as {level}</span>}
+            <button type="button" className="btn-outline small" onClick={() => setRouteOpen(!routeOpen)} aria-pressed={routeOpen}>
+              {routeOpen ? 'Hide route' : 'Show route'}
+            </button>
+          </div>
+          <div className="messages">
+            {loadError ? (
+              <div className="notice error" role="alert">{loadError}</div>
+            ) : turns.length === 0 && chatId ? (
+              <div className="notice">Opening the chat…</div>
+            ) : turns.length === 0 ? (
+              <section className="empty">
+                <h1>New conversation</h1>
+                <p className="muted">Ask about SOPs, specifications, QC reports or contracts. You see what
+                  {' '}{/^[aeiou]/i.test(me.role) ? 'an' : 'a'} {me.role.toLowerCase()} may see ({level} documents and below). Follow-up questions keep the context of
+                  this chat, and the chat is saved so you can come back to it.</p>
+                <div className="examples">
+                  {config.example_questions.map((q) => (
+                    <button key={q.text} type="button" className="btn-outline" onClick={() => void ask(q.text)}>{q.text}</button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              turns.map((t, i) => (
+                <TurnView key={t.id} turn={t} first={i === 0} shown={t.id === shown} onShow={() => setShown(t.id)}
+                  onRate={(v, c) => void rate(t, v, c)} onSuggest={(q) => !busy && void ask(q)}
+                  latest={i === turns.length - 1} />
+              ))
+            )}
+            <div ref={end} />
+          </div>
           <form className="ask-form" onSubmit={submit}>
-            <input aria-label="Question" placeholder="Ask a question or a follow-up" value={text} maxLength={1000}
-              onChange={(e) => setText(e.target.value)} />
-            <button type="submit" className="btn-lime" disabled={busy || text.trim().length < 3}>{busy ? 'Asking…' : 'Ask'}</button>
+            <textarea aria-label="Question" placeholder="Ask a question or a follow-up (Enter sends, Shift+Enter: new line)"
+              value={text} maxLength={1000} rows={1} onChange={(e) => setText(e.target.value)} onKeyDown={enterSends} />
+            {busy
+              ? <button type="button" className="btn-white" onClick={stop}>Stop</button>
+              : <button type="submit" className="btn-lime" disabled={text.trim().length < 3}>Ask</button>}
           </form>
         </main>
-        <RoutePanel model={route} question={shownTurn?.question ?? null} />
+        {routeOpen && <RoutePanel model={route} question={shownTurn?.question ?? null} />}
       </div>
     </Frame>
   )
 }
 
-function TurnView({ turn, first, shown, onShow }: { turn: Turn; first: boolean; shown: boolean; onShow: () => void }) {
+type TurnProps = {
+  turn: Turn
+  first: boolean
+  shown: boolean
+  latest: boolean
+  onShow: () => void
+  onRate: (value: number | null, comment?: string) => void
+  onSuggest: (question: string) => void
+}
+
+function TurnView({ turn, first, shown, latest, onShow, onRate, onSuggest }: TurnProps) {
   const a = turn.answer
   const Heading = first ? 'h1' : 'h2'
   const routeButton = (
@@ -146,10 +234,14 @@ function TurnView({ turn, first, shown, onShow }: { turn: Turn; first: boolean; 
           {routeButton}
         </section>
       ) : !a ? (
-        <section className="answer pending" aria-busy="true">
-          <p className="muted">Working it out… the route on the right fills in step by step.</p>
-          {routeButton}
-        </section>
+        turn.stopped ? (
+          <section className="answer declined"><p className="muted">Stopped. Nothing was saved.</p>{routeButton}</section>
+        ) : (
+          <section className="answer pending" aria-busy="true">
+            <p className="muted">Working it out… the route on the right fills in step by step.</p>
+            {routeButton}
+          </section>
+        )
       ) : !a.found ? (
         <section className="answer declined">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" className="tag-icon" aria-hidden="true">
@@ -158,20 +250,23 @@ function TurnView({ turn, first, shown, onShow }: { turn: Turn; first: boolean; 
           <div className="answer-body">
             <strong className="red">Not found in the documents you can access</strong>
             <p>{declineText(a)}</p>
+            {a.related && a.related.length > 0 && <Related passages={a.related} level={turn.level} />}
           </div>
           {routeButton}
         </section>
       ) : (
-        <section className="answer">
+        <section className={`answer${a.route === 'chat' ? ' general' : ''}`}>
           <div className="answer-body">
-            {a.rewritten_question && (
+            {a.route === 'chat' && <p className="muted small">General reply, not from the documents</p>}
+            {a.rewritten_question && a.route !== 'chat' && (
               <p className="muted small">Read with the conversation as: {a.rewritten_question}</p>
             )}
             <AnswerText answer={a} />
+            <Sources answer={a} level={turn.level} />
           </div>
           <div className="answer-side">
             {routeButton}
-            {first && (
+            {first && a.route !== 'chat' && (
               <table className="record" aria-label="Answer record">
                 <tbody>{recordRows(turn).map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody>
               </table>
@@ -179,7 +274,78 @@ function TurnView({ turn, first, shown, onShow }: { turn: Turn; first: boolean; 
           </div>
         </section>
       )}
+      {a && !turn.error && (
+        <Actions turn={turn} onRate={onRate} />
+      )}
+      {latest && a && suggestionsOf(turn).length > 0 && (
+        <div className="suggestions" aria-label="Suggested questions">
+          {suggestionsOf(turn).map((q) => <button key={q} type="button" className="chip" onClick={() => onSuggest(q)}>{q}</button>)}
+        </div>
+      )}
     </article>
+  )
+}
+
+function Actions({ turn, onRate }: { turn: Turn; onRate: (value: number | null, comment?: string) => void }) {
+  const [copied, setCopied] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [comment, setComment] = useState('')
+  const a = turn.answer as Answer
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(copyText(a)); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { /* no clipboard */ }
+  }
+  const rate = (v: number) => {
+    const next = turn.feedback === v ? null : v
+    onRate(next)
+    setAsking(next === -1)
+  }
+  return (
+    <div className="turn-actions">
+      <button type="button" className="icon-btn" onClick={() => void copy()} aria-label="Copy answer">{copied ? 'Copied' : 'Copy'}</button>
+      {turn.messageId ? (
+        <>
+          <button type="button" className="icon-btn" aria-label="Helpful" aria-pressed={turn.feedback === 1} onClick={() => rate(1)}>👍</button>
+          <button type="button" className="icon-btn" aria-label="Not helpful" aria-pressed={turn.feedback === -1} onClick={() => rate(-1)}>👎</button>
+        </>
+      ) : turn.stopped ? null : <span className="muted small">{turn.saveFailed ? 'Not saved' : 'Saving…'}</span>}
+      {asking && (
+        <form className="comment" onSubmit={(e) => { e.preventDefault(); onRate(-1, comment.trim()); setAsking(false) }}>
+          <input aria-label="What was wrong?" placeholder="What was wrong? (optional, seen by the admin)" value={comment}
+            maxLength={1000} onChange={(e) => setComment(e.target.value)} />
+          <button type="submit" className="btn-outline small">Send</button>
+        </form>
+      )}
+    </div>
+  )
+}
+
+function Sources({ answer, level }: { answer: Answer; level: string }) {
+  const cards = sourceCards(answer)
+  if (!cards.length) return null
+  return (
+    <div className="sources" aria-label="Sources">
+      {cards.map((c) => (
+        <a key={c.source} className="source" href={fileUrl(c, level, API_BASE)} target="_blank" rel="noreferrer">
+          <span className="cite">{c.n}</span>
+          <span><span className="mono">{c.doc_no}</span> <span className="muted small">p. {c.page}</span><br /><span className="muted small">{c.title}</span></span>
+        </a>
+      ))}
+    </div>
+  )
+}
+
+/** Declined, but the documents do mention the topic: the closest passages, so the person can judge for themselves. */
+function Related({ passages, level }: { passages: Citation[]; level: string }) {
+  return (
+    <div className="related" aria-label="Closest passages">
+      <p className="small">The documents don't answer this directly. Closest passages:</p>
+      {passages.map((c) => (
+        <a key={`${c.source}-${c.page}`} className="passage" href={fileUrl(c, level, API_BASE)} target="_blank" rel="noreferrer">
+          <span className="mono">{c.doc_no}{c.version ? ` Rev ${c.version}` : ''}</span> <span className="muted small">page {c.page}</span>
+          <span className="snippet">“{c.snippet}”</span>
+        </a>
+      ))}
+    </div>
   )
 }
 

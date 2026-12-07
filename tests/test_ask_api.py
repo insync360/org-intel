@@ -58,7 +58,7 @@ def test_answer_with_citations(client: TestClient, pipeline: FakePipeline) -> No
     assert body["answer"] == "52 Nm [1]"
     assert body["citations"][0]["source"] == "SPEC-HX-4421_RevB.pdf"
     assert body["citations"][0]["version"] == "B"
-    assert pipeline.calls == [("Torque for HX-4421?", None)]
+    assert pipeline.calls == [("Torque for HX-4421?", "confidential")]  # the API key: the top level
 
 
 def test_access_level_is_passed_on(client: TestClient, pipeline: FakePipeline) -> None:
@@ -72,9 +72,9 @@ def test_missing_or_wrong_key_is_401(client: TestClient, pipeline: FakePipeline,
     assert pipeline.calls == []
 
 
-def test_no_key_configured_disables_ask(client: TestClient, pipeline: FakePipeline) -> None:
+def test_no_key_configured_means_only_signed_in_people(client: TestClient, pipeline: FakePipeline) -> None:
     app.dependency_overrides[get_settings] = lambda: _settings(None)
-    assert client.post("/ask", json={"question": "Torque?"}, headers={"X-API-Key": ""}).status_code == 503
+    assert client.post("/ask", json={"question": "Torque?"}, headers={"X-API-Key": ""}).status_code == 401
 
 
 def test_unknown_access_level_is_422(client: TestClient, pipeline: FakePipeline) -> None:
@@ -126,12 +126,15 @@ def _all_routes(routes: list) -> list:
     return found
 
 
+OPEN = {"/health", "/auth/login", "/auth/logout", "/auth/info"}  # everything else needs a signed-in person or the key
+
+
 def test_every_endpoint_except_health_needs_the_key(client: TestClient, pipeline: FakePipeline) -> None:
     """Walks every route the app has, so an endpoint added later without the key fails this test."""
     checked = []
     for route in _all_routes(app.routes):
         methods = getattr(route, "methods", None) or set()
-        if route.path == "/health" or not methods:
+        if route.path in OPEN or not methods:
             continue
         for method in methods - {"HEAD", "OPTIONS"}:
             path = route.path.replace("{", "").replace("}", "")  # /jobs/{id} -> /jobs/id

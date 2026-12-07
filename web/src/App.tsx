@@ -1,6 +1,9 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { AuthProvider, useAuth } from './auth/auth'
 import { ConfigProvider } from './config'
 import { Frame } from './shell/Frame'
+import { Account } from './screens/Account'
+import { Admin } from './screens/admin/Admin'
 import { Ask } from './screens/ask/Ask'
 import { How } from './screens/How'
 import { Knowledge } from './screens/knowledge/Knowledge'
@@ -14,18 +17,27 @@ function NotFound() {
   )
 }
 
+function AdminOnly() {
+  return useAuth().me.admin ? <Admin /> : <NotFound />
+}
+
 export default function App() {
   return (
     <BrowserRouter>
-      <ConfigProvider>
-        <Routes>
-          <Route path="/" element={<Ask />} />
-          <Route path="/knowledge" element={<Knowledge />} />
-          <Route path="/proof" element={<Proof />} />
-          <Route path="/how" element={<How />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </ConfigProvider>
+      <AuthProvider>
+        <ConfigProvider>
+          <Routes>
+            <Route path="/" element={<Ask />} />
+            <Route path="/c/:chatId" element={<Ask />} />
+            <Route path="/knowledge" element={<Knowledge />} />
+            <Route path="/proof" element={<Proof />} />
+            <Route path="/how" element={<How />} />
+            <Route path="/account" element={<Account />} />
+            <Route path="/admin" element={<AdminOnly />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </ConfigProvider>
+      </AuthProvider>
     </BrowserRouter>
   )
 }
