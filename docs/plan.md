@@ -103,5 +103,16 @@ Target: one EC2 instance running the same docker-compose stack (API + web app + 
 - [ ] Answers include the conditions, limits, dates and revision the question implies (Q01, Q03, Q28, Q31, Q35), and SQL answers name the contrasting rows (Q18, Q27)
 - [ ] Judge the change on new questions, not the ones used to tune it
 
+## M12 — A proper application: accounts, saved chats, smarter replies, knowledge management
+User stories: `docs/user-stories.md`. Explained in `docs/explain/M12.md`.
+- [x] In-app sign-in (users + sessions in Postgres schema `app`, bcrypt, lockout); the role decides what each person sees, on the server; admins "view as" a lower level; Admin page for people
+- [x] Saved chats: sidebar (new, switch, rename, delete), `/c/<id>` URLs, history from the database, Stop, Copy, 👍/👎
+- [x] General replies ("hi", "what can you do") without a search; closest passages on a decline; suggested follow-ups; admin lists of 👎 and unanswered questions
+- [x] Eval before and after: no regression (`docs/explain/M12.md`)
+- [x] Admin: empty the knowledge base or restore the samples (a staged job, uploads moved to `data/removed`), delete one document
+- [x] Route panel without overlaps (test), Retry, loading skeleton, scroll to the newest answer
+- [x] Security review; `/classic` limited to administrators
+- [ ] Deploy (`./dev.ps1 deploy`) and check on the server in Chrome
+
 ## Later (follows the learning weeks)
 Graph + entity resolution (Neo4j) · agent router + decomposition · NeMo Retriever extractor swap · Guardrails · scale ladder · Docker deploy to Oracle Cloud free VM · monitoring

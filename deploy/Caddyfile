@@ -13,7 +13,7 @@
 		}
 	}
 
-	# The Streamlit page (M7): only for people signed in to the app (the API checks the cookie)
+	# The Streamlit page (M7): administrators only (/auth/check refuses every other role: Streamlit uses the API key)
 	handle /classic* {
 		forward_auth api:8000 {
 			uri /auth/check

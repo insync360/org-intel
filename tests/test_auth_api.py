@@ -230,3 +230,19 @@ def test_passwords_are_bcrypt_and_broken_hashes_are_a_plain_no() -> None:
     assert hashed.startswith("$2b$") and verify_password("secret-password", hashed)
     assert not verify_password("secret-password", "not-a-hash")
     assert not verify_password("x" * 100, hashed)  # over bcrypt's 72 bytes
+
+
+def test_classic_check_lets_only_administrators_through() -> None:
+    """/classic (Streamlit) calls the API with the server's key and offers every level: other roles stay out."""
+    from fastapi.testclient import TestClient
+
+    from org_intel.api.app import app
+
+    def signed_in(name: str) -> TestClient:
+        c = TestClient(app)
+        assert c.post("/auth/login", json={"username": name, "password": PASSWORD}).status_code == 200
+        return c
+
+    assert signed_in("boss").get("/auth/check").status_code == 200
+    assert signed_in("quality").get("/auth/check").status_code == 403
+    assert TestClient(app).get("/auth/check").status_code == 401

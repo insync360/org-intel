@@ -1,7 +1,7 @@
 # Deploying org-intel to AWS (M10): owner guide
 
 One EC2 server runs the whole stack with `docker-compose.prod.yml`:
-- Caddy (HTTPS and the login);
+- Caddy (HTTPS; since M12 the login is the app's own sign-in page);
 - the web app;
 - the API;
 - the Streamlit page at `/classic`;
@@ -10,9 +10,9 @@ One EC2 server runs the whole stack with `docker-compose.prod.yml`:
 The models stay on build.nvidia.com. From the laptop, one command updates the server: `./dev.ps1 deploy`.
 
 ```
-Internet ──443/80──► Caddy  (the only open ports; asks for a login)
-                      ├─ /api/*     → API        (Caddy adds X-API-Key; the browser never sees it)
-                      ├─ /classic*  → Streamlit
+Internet ──443/80──► Caddy  (the only open ports)
+                      ├─ /api/*     → API        (the API checks the sign-in cookie; Caddy strips any X-API-Key)
+                      ├─ /classic*  → Streamlit  (administrators only: Caddy asks the API first)
                       └─ the rest   → the web app (built files)
 API ──► Milvus, Postgres, Neo4j  (private Docker network, no ports open)
 ```
@@ -81,12 +81,17 @@ ignores it (`.env.*`). `./dev.ps1 deploy` copies it to the server as `.env`, rea
 | `API_KEY` | a new long random string; `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `NEO4J_PASSWORD` | three new random strings (Neo4j: 8+ characters) |
 | `SITE_HOST` | from step 4 |
-| `LOGIN_OWNER_USER`, `LOGIN_TESTER_USER` | login names, e.g. `owner` and `tester` |
+| `LOGIN_OWNER_USER`, `LOGIN_TESTER_USER` | the first two accounts (M12): owner becomes Administrator, tester a Quality engineer. Used once, when the users table is empty; after that, manage people on the Admin page |
 | `LOGIN_OWNER_HASH`, `LOGIN_TESTER_HASH` | run `./dev.ps1 deploy hash`, type the password; paste the hash **in single quotes**: `LOGIN_TESTER_HASH='$2a$14$...'` |
 | `MILVUS_URI`, `POSTGRES_HOST`, `NEO4J_URI`, `API_URL` | leave as they are: Docker replaces them with the internal addresses |
 | `DEPLOY_*` | not needed in `.env.prod` |
 
 Give the tester their password in a separate message from the link.
+
+**People (M12).** Sign in as owner and open **Admin → People** to add someone with a role, reset a password or
+disable an account. On the server you can also run `docker compose -f docker-compose.prod.yml exec api python
+scripts/users.py list` (or `add`, `password`, `role`, `disable`, `enable`). `SESSION_COOKIE_SECURE` is already
+`true` in `docker-compose.prod.yml`: the sign-in cookie only travels over HTTPS.
 
 ## 6. First deploy
 1. In the laptop's **`.env`** (not `.env.prod`), set:
@@ -116,7 +121,8 @@ git push
 On the server this runs `git pull`, rebuilds the images that changed, restarts them, waits for health and prints
 the link. Uploaded files, the databases and the HTTPS certificate are kept.
 
-Changed a password or a login? Edit `.env.prod`, then run `./dev.ps1 deploy env`.
+Changed a password? Since M12 do it in the app (Account → Change password, or Admin → People). Editing `LOGIN_*`
+in `.env.prod` changes nothing once the accounts exist.
 
 ## 8. Day to day
 | Command | What it shows or does |
@@ -156,7 +162,8 @@ then the same for `data/uploads`. With the cache, that makes no new model calls.
 | The browser says the certificate is invalid, or the site doesn't load | DNS doesn't point at the Elastic IP yet, or port 80 is closed | check the A record (`nslookup kb.yourdomain.com`) and the security group; then `./dev.ps1 deploy logs caddy` |
 | `ssh: connect ... timed out` | your IP changed | step 2: SSH rule → **My IP** |
 | `UNPROTECTED PRIVATE KEY FILE` | the key file is readable by others | the `icacls` line in step 1 |
-| A login loop or 401 | a hash pasted without single quotes | fix `.env.prod`, then `./dev.ps1 deploy env` |
+| The first sign-in fails | the `LOGIN_*` hash was pasted without single quotes before the first start | fix `.env.prod`, `./dev.ps1 deploy env`, then set the password with `scripts/users.py password owner` in the api container |
+| `/classic` says 403 | you are not an administrator | sign in as an administrator (Streamlit uses the API key, so other roles stay out) |
 | "Cannot reach the API" in the page | the API is still starting, or crashed | `./dev.ps1 deploy status`, then `./dev.ps1 deploy logs api` |
 | `git pull` fails on the server | the server has a new eval result with the same name as one in git | ssh in, move that file out of `eval/results/`, then run `./dev.ps1 deploy` again |
 

@@ -3,7 +3,7 @@
 Read this first when continuing on a new machine or in a new Claude Code session.
 Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 
-## Status (2026-12-07)
+## Status (2026-12-08)
 | Milestone | State |
 |---|---|
 | M0 Skeleton | Done. Verified on Docker Desktop: all three databases healthy, integration tests pass. MinIO removed (see below) |
@@ -17,6 +17,7 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M8 Backend for the showcase | **Done**: security + conversation memory (follow-ups 7/7); live trace `/ask/stream`, document register, upload jobs, PDF file route; graph from the fact tables, Proof endpoints, precision@5 / faithfulness / latency |
 | M9 Showcase web app | Done: Ask (memory, role switch, citations, live route panel), Knowledge (register, upload with live stages, graph Network + Path), Proof, How it works. Live on the server |
 | M10 Deploy to AWS | **Live** at https://15-252-230-2.sslip.io (login required; logins in the owner's `.env.logins`). EC2 `i-07c2fc0f9d4b40ab5`, t4g.xlarge, ap-south-1, Elastic IP 15.252.230.2. Ship changes with `git push` + `./dev.ps1 deploy` |
+| M12 A proper application | Done locally: in-app sign-in with roles, saved chats with a sidebar, general replies, closest passages on a decline, suggested follow-ups, admin reset/delete, route panel without overlaps. See `docs/explain/M12.md` |
 
 ## Decisions made so far (and why)
 - **Shortcuts:** `dev.ps1` (PowerShell), not a Makefile: the owner is on Windows.
@@ -62,11 +63,15 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
   (`finish_reason: length`). Extraction and faithfulness retry once with reasoning off (`*_retry_options`).
 - **Windows:** call the API on `127.0.0.1`, not `localhost` (IPv6 first costs ~2 s per request).
 - **M10 deploy:** one EC2 (Graviton t4g.xlarge, Mumbai) runs `docker-compose.prod.yml`; only Caddy has ports
-  (80/443). Caddy = Let's Encrypt HTTPS + basic auth (2 bcrypt logins) + adds `X-API-Key` on `/api` server side.
+  (80/443). Caddy = Let's Encrypt HTTPS. M12 replaced its basic auth with the app's own sign-in (see M12 below).
   Server settings live in `.env.prod` on the laptop (copied as the server's `.env`); `DEPLOY_*` in the laptop `.env`.
   Uploads, cache and eval results are host folders (`~/org-intel/data`, `eval/results`) mounted into the API.
   Resources are tagged `project=org-intel`; the same AWS account also runs other systems (school-os, nimbusiq): never touch those.
   The IAM user `softneurons` has `AmazonEC2FullAccess` only.
+- **M12 accounts:** users, sessions, chats and messages live in Postgres schema `app` (owned by `kb_app`;
+  `kb_reader`, which runs generated SQL, has no access). The role decides the access level on the server; admins
+  may only "view as" a lower level. `X-API-Key` = a system caller for scripts and eval (never saved as a chat).
+  `/classic` (Streamlit) is admin-only because it calls the API with that key.
 - **Claude Code permissions:** `.claude/settings.json` blocks reading `.env` but allows `.env.example`.
 
 ## Owner to-do
@@ -77,7 +82,8 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 5. Decide whether to chase the Q27/Q18 "context fact" gap (`docs/explain/M6.md`, "Round 2").
 6. Record the first demo video (script in `docs/explain/M7.md`).
 7. AWS: set a budget alert (Billing → Budgets, e.g. $30/month); **stop the instance** when nobody is testing (`deploy/README.md` §9).
-8. Send testers the link and the tester login from `.env.logins` (password in a separate message).
+8. Send testers the link and the tester login from `.env.logins` (password in a separate message). Since M12, add more
+   people on Admin → People.
 
 ## Setting up a new laptop
 ```powershell

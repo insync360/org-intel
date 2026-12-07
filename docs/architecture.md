@@ -60,7 +60,7 @@ Failure types: `doc_says`, `exact_id`, `numbers`, `multi_hop`, `global_summary`,
 |---|---|---|
 | API | FastAPI: `/ask`, `/ask/stream` (live trace), `/documents` (register, upload), `/jobs/{id}`, `/documents/{file}/file`, `/graph`, `/eval/runs`, `/eval/latest`, `/eval/compare` | Same, behind SSO |
 | UI | M9: React web app (`web/`): Ask with the live route (`POST /ask/stream`), Knowledge (register, upload, graph), Proof, How it works. Streamlit stays at `/classic` | Any front end on the same API, behind SSO |
-| Deploy | docker-compose; M10: one AWS EC2 (t4g.xlarge) with `docker-compose.prod.yml`, Caddy for HTTPS + basic-auth login + API key injection; `./dev.ps1 deploy` | Kubernetes, self-hosted NIMs, SSO |
+| Deploy | docker-compose; M10: one AWS EC2 (t4g.xlarge) with `docker-compose.prod.yml`, Caddy for HTTPS; M12: in-app sign-in (users + sessions in Postgres schema `app`, role → access level on the server), saved chats; `./dev.ps1 deploy` | Kubernetes, self-hosted NIMs, SSO |
 | Models | build.nvidia.com free API (dev only) | Client's GPUs / paid NIMs |
 
 ## Per-client config (example)

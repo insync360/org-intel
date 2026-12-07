@@ -156,8 +156,10 @@ def who_am_i(caller: Caller = Depends(current_caller), config: ClientConfig = De
 
 
 @router.get("/check")
-def check(caller: Caller = Depends(current_caller)) -> dict:
-    """For Caddy's forward_auth in front of /classic: 200 when signed in, 401 otherwise."""
+def check(caller: Caller = Depends(require_admin)) -> dict:
+    """For Caddy's forward_auth in front of /classic: 200 for an administrator, 401/403 otherwise.
+    Admins only: the Streamlit page calls the API with the server's API key and lets you pick any level, so letting
+    other roles in would let them see above their own level."""
     return {"ok": True}
 
 
