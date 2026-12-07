@@ -1,0 +1,58 @@
+// Shapes of the API's JSON (see src/org_intel/api/app.py). Only the fields the pages use.
+
+export type Role = { label: string; access_level: string }
+export type OpenItem = { item: string; fix: string; status: string; failure_type: string | null; question: string | null }
+export type ExampleQuestion = { text: string; shows: string }
+
+export type AppConfig = {
+  brand: string
+  site: string
+  roles: Role[]
+  default_role: string | null
+  access_levels: string[]
+  default_access_level: string
+  failure_type_labels: Record<string, string>
+  open_items: OpenItem[]
+  example_questions: ExampleQuestion[]
+  models: { facts_summary: string; router_sql_answer: string; rewrite: string; embed: string; rerank: string }
+  proof: { baseline: string; current: string; regression_upto: number }
+  k: number
+}
+
+/** One Proof number: value (a rate or score) and/or "part of whole". null = the run doesn't have it. */
+export type Metric = { value: number | null; part: number | null; whole: number | null }
+
+export type RunMeta = {
+  run: string
+  routing?: string
+  questions?: number
+  judge_model?: string | null
+  git_commit?: string
+  cache?: string
+}
+
+export type MetricName =
+  | 'accuracy' | 'wrong' | 'false_declines' | 'recall_at_k_search' | 'mrr' | 'key_facts' | 'citation_accuracy'
+  | 'not_found_precision' | 'not_found_recall' | 'precision_at_k' | 'faithfulness' | 'latency_p50_s' | 'latency_p95_s'
+
+export type RunMetrics = Record<MetricName, Metric>
+
+export type CompareView = {
+  a: { meta: RunMeta; metrics: RunMetrics }
+  b: { meta: RunMeta; metrics: RunMetrics }
+  same_questions: boolean
+  by_type: { failure_type: string; n: number; a: TypeScore; b: TypeScore }[]
+  flips: { id: string; before: string; after: string; better: boolean; worse: boolean }[]
+  regressions: { id: string }[]
+}
+export type TypeScore = { correct: number | null; answerable: number | null }
+
+export type SlimRow = { id: string; failure_type: string; question: string; outcome: string; route: string }
+export type RunView = { meta: RunMeta; metrics: RunMetrics; rows: SlimRow[] }
+
+export type RegisterTotals = {
+  documents: number
+  by_type: Record<string, number>
+  by_department: Record<string, number>
+  facts: Record<string, { rows: number; documents: number }>
+}

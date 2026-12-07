@@ -62,3 +62,15 @@ def test_graph_columns_must_exist() -> None:
     raw["graph"]["defects"]["machine"] = "machine_id"
     with pytest.raises(ValueError, match="machine_id"):
         ClientConfig.model_validate(raw)
+
+
+def test_ui_role_must_use_a_known_access_level() -> None:
+    import yaml
+    raw = yaml.safe_load((ROOT / "config" / "client.yaml").read_text(encoding="utf-8"))
+    raw["ui"]["roles"][0]["access_level"] = "secret"
+    with pytest.raises(ValueError, match="secret"):
+        ClientConfig.model_validate(raw)
+    raw = yaml.safe_load((ROOT / "config" / "client.yaml").read_text(encoding="utf-8"))
+    raw["ui"]["default_role"] = "Nobody"
+    with pytest.raises(ValueError, match="Nobody"):
+        ClientConfig.model_validate(raw)

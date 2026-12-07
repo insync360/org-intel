@@ -1,0 +1,93 @@
+/* Design tokens from docs/design/README.md. The only place colours are written; everything else uses var(--…). */
+:root {
+  --page: #000000;
+  --surface: #0D0D0D;
+  --text: #FFFFFF;
+  --text-muted: #A3A3A3;
+  --rule: #2E2E2E;
+  --lime: #C6FF3D;
+  --lime-glow: 0 0 10px rgba(198, 255, 61, 0.35);
+  --red: #FF5C5C;
+  --magenta: #E05BE8;
+  --edge-defects: #4DA3FF;
+  --edge-uses: #F2B33D;
+  --edge-supplied: #D04ED6;
+  --edge-contract: #3DDC84;
+  /* greys used by the design for "off" bars, hairlines not taken, future parts */
+  --grey-bar: #5A5A5A;
+  --grey-track: #1F1F1F;
+  --grey-line: #3A3A3A;
+  --grey-future: #6B6B6B;
+
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--text); font-family: var(--sans); font-size: 15px; }
+a { color: var(--text-muted); text-decoration: none; }
+a:hover { color: var(--text); }
+button { font: inherit; cursor: pointer; border-radius: 0; }
+input, select { font: inherit; border-radius: 0; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--text-muted); }
+
+/* --- Frame: one outer lime frame, the A–F zone strip, the header with tabs --------------------------------- */
+.page { min-height: 100vh; padding: 18px; }
+.frame { min-height: calc(100vh - 36px); border: 1.5px solid var(--lime);
+  box-shadow: var(--lime-glow), inset 0 0 10px rgba(198, 255, 61, 0.35); display: flex; flex-direction: column; }
+.zones { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 1px solid var(--rule);
+  font-size: 11px; color: var(--text-muted); text-align: center; }
+.zones span { padding: 3px 0; border-right: 1px solid var(--rule); }
+.zones span:last-child { border-right: 0; }
+.header { display: flex; flex-wrap: wrap; align-items: stretch; border-bottom: 1.5px solid var(--lime); }
+.brand { padding: 14px 24px; border-right: 1px solid var(--rule); display: flex; flex-direction: column; justify-content: center; }
+.brand b { font-weight: 600; font-size: 19px; letter-spacing: -0.01em; }
+.brand span { font-size: 12px; color: var(--text-muted); }
+.tabs { display: flex; flex: 1 1 auto; flex-wrap: wrap; }
+.tabs a { padding: 0 22px; display: flex; align-items: center; border-right: 1px solid var(--rule); min-height: 66px; }
+.tabs a.active { color: var(--text); font-weight: 600; background: var(--surface); box-shadow: inset 0 -3px 0 var(--lime); }
+.header-right { padding: 12px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-left: 1px solid var(--rule); }
+
+/* --- Page content ---------------------------------------------------------------------------------------- */
+.main { padding: 32px 40px; display: flex; flex-direction: column; gap: 28px; }
+.title { display: flex; flex-direction: column; gap: 6px; max-width: 760px; }
+.title h1 { margin: 0; font-weight: 300; font-size: 34px; letter-spacing: -0.015em; }
+.title p { margin: 0; color: var(--text-muted); line-height: 1.55; }
+.section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.section h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 28px; }
+.row > * { flex: 1 1 460px; min-width: 0; }
+.scroll { overflow-x: auto; }
+.notice { padding: 14px 18px; border: 1px solid var(--rule); background: var(--surface); color: var(--text-muted); }
+.notice.error { border-color: var(--red); color: var(--text); }
+
+/* --- Tables: surface, lime outline, grey hairlines ------------------------------------------------------- */
+.table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--lime); font-size: 14px; }
+.table th { text-align: left; font-weight: 400; color: var(--text-muted); font-size: 13px; padding: 10px 14px;
+  border-bottom: 1.5px solid var(--lime); }
+.table td { padding: 11px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.table tr:last-child td { border-bottom: 0; }
+.table .num { text-align: right; white-space: nowrap; }
+.table .strong { font-weight: 500; }
+.table .big { font-weight: 600; font-size: 17px; text-align: right; white-space: nowrap; }
+.table .on { font-weight: 600; color: var(--lime); }
+.table .on-same { font-weight: 600; }
+.table .note { color: var(--text-muted); }
+.record { border-collapse: collapse; background: var(--surface); border: 1px solid var(--lime); font-size: 13.5px; }
+.record th { text-align: left; font-weight: 400; color: var(--text-muted); padding: 8px 14px;
+  border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.record td { padding: 8px 14px; border-bottom: 1px solid var(--rule); }
+.record tr:last-child th, .record tr:last-child td { border-bottom: 0; }
+
+/* --- Bars (Proof: correct by question type) -------------------------------------------------------------- */
+.bars { display: flex; flex-direction: column; gap: 4px; min-width: 200px; padding-top: 4px; }
+.bar { height: 7px; background: var(--grey-track); }
+.bar > div { height: 7px; }
+.bar .off { background: var(--grey-bar); }
+.bar .on { background: var(--lime); }
+.key { display: flex; gap: 14px; }
+.key span { display: flex; align-items: center; gap: 6px; }
+.key i { width: 14px; height: 7px; display: inline-block; }

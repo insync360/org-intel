@@ -155,6 +155,28 @@ ui:                      # M7: the demo web page (./dev.ps1 ui); it calls POST /
   title: "org-intel: ask the company documents"
   request_timeout_s: 120          # first question also loads the models' clients; later ones take 2-20 s
   history_size: 10                # earlier questions shown under the answer
+  # M9: the showcase web app (web/). Everything client-specific it shows comes from here, via GET /app/config
+  brand: SoftNeurons
+  site: "Kestrel Thermal, Plant 2"
+  roles:                          # "Asking as": each role asks at one access level
+    - { label: Quality engineer, access_level: internal }
+    - { label: Procurement manager, access_level: confidential }
+  default_role: Procurement manager
+  failure_type_labels:            # Proof: question types, in the order shown
+    numbers: Numbers and totals
+    negation: Negation, "which have no..."
+    global_summary: Trends and summaries
+    exact_id: Exact part codes
+    doc_says: What a document says
+    version: Latest revision only
+    multi_hop: Facts across documents
+    follow_up: Follow-up questions
+    layout: Two-column pages
+    visual: Values in chart images
+  open_items:                     # Proof: known gaps. "Score now" is read from the latest run (failure_type or question)
+    - { item: Values only inside chart images, failure_type: visual, fix: "Read charts with NVIDIA NeMo Retriever chart extraction", status: Planned }
+    - { item: Questions that need facts from several documents, failure_type: multi_hop, fix: "Knowledge graph and splitting the question into steps", status: Planned }
+    - { item: Q27 lost a detail after routing to SQL, question: Q27, fix: "Answer also names the contrasting rows", status: Logged }
   example_questions:
     - { text: "What is the tie-bolt torque for HX-4421?", shows: "search" }
     - { text: "Which supplier contracts do not give at least 24 months of warranty?", shows: "sql (try it as internal too)" }

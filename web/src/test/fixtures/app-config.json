@@ -1,0 +1,91 @@
+{
+ "brand": "SoftNeurons",
+ "site": "Kestrel Thermal, Plant 2",
+ "roles": [
+  {
+   "label": "Quality engineer",
+   "access_level": "internal"
+  },
+  {
+   "label": "Procurement manager",
+   "access_level": "confidential"
+  }
+ ],
+ "default_role": "Procurement manager",
+ "access_levels": [
+  "public",
+  "internal",
+  "confidential"
+ ],
+ "default_access_level": "internal",
+ "failure_type_labels": {
+  "numbers": "Numbers and totals",
+  "negation": "Negation, \"which have no...\"",
+  "global_summary": "Trends and summaries",
+  "exact_id": "Exact part codes",
+  "doc_says": "What a document says",
+  "version": "Latest revision only",
+  "multi_hop": "Facts across documents",
+  "follow_up": "Follow-up questions",
+  "layout": "Two-column pages",
+  "visual": "Values in chart images"
+ },
+ "open_items": [
+  {
+   "item": "Values only inside chart images",
+   "fix": "Read charts with NVIDIA NeMo Retriever chart extraction",
+   "status": "Planned",
+   "failure_type": "visual",
+   "question": null
+  },
+  {
+   "item": "Questions that need facts from several documents",
+   "fix": "Knowledge graph and splitting the question into steps",
+   "status": "Planned",
+   "failure_type": "multi_hop",
+   "question": null
+  },
+  {
+   "item": "Q27 lost a detail after routing to SQL",
+   "fix": "Answer also names the contrasting rows",
+   "status": "Logged",
+   "failure_type": null,
+   "question": "Q27"
+  }
+ ],
+ "example_questions": [
+  {
+   "text": "What is the tie-bolt torque for HX-4421?",
+   "shows": "search"
+  },
+  {
+   "text": "Which supplier contracts do not give at least 24 months of warranty?",
+   "shows": "sql (try it as internal too)"
+  },
+  {
+   "text": "What was the total number of defects from January to June 2026?",
+   "shows": "sql over 6 reports"
+  },
+  {
+   "text": "What were the main quality issues in Q3 2026?",
+   "shows": "summaries / search"
+  },
+  {
+   "text": "What is the welding current for WELD-05?",
+   "shows": "declines: unknown code"
+  }
+ ],
+ "models": {
+  "facts_summary": "nvidia/nemotron-3.5-super",
+  "router_sql_answer": "nvidia/nemotron-3.5-super",
+  "rewrite": "nvidia/nemotron-3.5-lightning",
+  "embed": "nvidia/nemotron-3.5-embed",
+  "rerank": "nvidia/nemotron-3.5-rerank"
+ },
+ "proof": {
+  "baseline": "router-off",
+  "current": "router-on",
+  "regression_upto": 40
+ },
+ "k": 5
+}

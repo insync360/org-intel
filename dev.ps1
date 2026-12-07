@@ -12,7 +12,11 @@
 #   ask       ask a question: ./dev.ps1 ask "What is the torque for HX-4421?" [--access confidential]
 #   eval      run the golden questions -> eval/results/  [--ids Q01,Q17] [--no-judge] [--router on|off] [--memory on|off] [--no-cache]
 #   eval-compare  compare two runs: ./dev.ps1 eval-compare <before.json> <after.json>
-#   ui        the demo web page on http://localhost:8501 (start the API with 'run' in another terminal)
+#   ui        the Streamlit demo page on http://localhost:8501 (start the API with 'run' in another terminal)
+#   web-install  install the showcase web app's packages (web/, needs Node.js)
+#   web       the showcase web app on http://127.0.0.1:5173 (start the API with 'run' in another terminal)
+#   web-test  the web app's tests (no API needed)
+#   web-build type-check and build the web app into web/dist
 
 param(
     [Parameter(Position = 0)][string]$Command = "help",
@@ -38,6 +42,10 @@ switch ($Command) {
     "eval"     { & $Py scripts\evaluate.py @Rest }
     "eval-compare" { & $Py scripts\compare_runs.py @Rest }
     "ui"       { & $Py -m streamlit run src\org_intel\ui\app.py --server.headless true --browser.gatherUsageStats false @Rest }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 15 }
+    "web-install" { Push-Location web; npm install; Pop-Location }
+    "web"      { Push-Location web; npm run dev; Pop-Location }
+    "web-test" { Push-Location web; npm test; Pop-Location }
+    "web-build" { Push-Location web; npm run build; Pop-Location }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 19 }
 }
 exit $LASTEXITCODE

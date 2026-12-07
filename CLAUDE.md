@@ -40,4 +40,5 @@ All from the repo root in PowerShell (`./dev.ps1` with no argument lists them):
 - `./dev.ps1 smoke`: one call per NVIDIA model with timing and cache status (`./dev.ps1 smoke --models` also lists catalog model IDs)
 - `./dev.ps1 samples`: regenerate synthetic PDFs (`data/samples/`) and `eval/golden.yaml`
 - `./dev.ps1 ingest`, `./dev.ps1 ask "<question>"`, `./dev.ps1 ui`: load documents, ask from the terminal, demo page
+- `./dev.ps1 web-install` once, then `./dev.ps1 web`: the showcase web app on http://127.0.0.1:5173 (needs `run`); `./dev.ps1 web-test`, `./dev.ps1 web-build`
 - `./dev.ps1 eval [--ids Q01,Q48] [--no-judge] [--router on|off] [--memory on|off] [--no-cache]`: golden questions → `eval/results/` (`--no-cache`: real model calls, for latency p50/p95); `./dev.ps1 eval-compare <a.json> <b.json>`

@@ -297,4 +297,41 @@ def eval_compare(a: str | None = None, b: str | None = None, config: ClientConfi
     return compare_view(_load(results, a, proof.baseline), _load(results, b, proof.current), proof.regression_upto)
 
 
+# --- M9: what the showcase web app needs to know about this client ----------------------------------------
+
+def get_model_names() -> dict[str, str]:
+    """The model IDs in use, by config name (llm, llm_light, embed, rerank). Tests replace this."""
+    from org_intel.config.settings import get_nvidia_settings
+
+    n = get_nvidia_settings()
+    return {"llm": n.llm_model, "llm_light": n.llm_light_model, "embed": n.embed_model, "rerank": n.rerank_model}
+
+
+@protected.get("/app/config")
+def app_config(config: ClientConfig = Depends(get_config),
+               models: dict[str, str] = Depends(get_model_names)) -> dict:
+    """Brand, roles, labels and which model does which job: the web app has no client facts of its own."""
+    ui = config.ui
+    return {
+        "brand": ui.brand,
+        "site": ui.site,
+        "roles": [r.model_dump() for r in ui.roles],
+        "default_role": ui.default_role or (ui.roles[0].label if ui.roles else None),
+        "access_levels": config.retrieval.access_levels,
+        "default_access_level": config.retrieval.default_access_level,
+        "failure_type_labels": ui.failure_type_labels,
+        "open_items": [i.model_dump() for i in ui.open_items],
+        "example_questions": [q.model_dump() for q in ui.example_questions],
+        "models": {
+            "facts_summary": models[config.enrichment.model],
+            "router_sql_answer": models[config.routing.model],
+            "rewrite": models[config.memory.model],
+            "embed": models["embed"],
+            "rerank": models["rerank"],
+        },
+        "proof": config.evaluation.proof.model_dump(),
+        "k": config.evaluation.k,
+    }
+
+
 app.include_router(protected)  # last: every route above is registered first

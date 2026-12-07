@@ -204,13 +204,40 @@ class ExampleQuestion(_Strict):
     shows: str  # what the example demonstrates, e.g. "sql route" or "declines"
 
 
+class UiRole(_Strict):
+    label: str  # shown in "Asking as"
+    access_level: str
+
+
+class OpenItem(_Strict):
+    """A known gap shown on the Proof screen; its score is read from the latest run."""
+
+    item: str
+    fix: str
+    status: str
+    failure_type: str | None = None  # score = correct of answerable for this type ...
+    question: str | None = None  # ... or the outcome of one question
+
+
 class UiConfig(_Strict):
-    """The demo web page (M7). It talks to the API, never to the engine directly."""
+    """The demo web pages: Streamlit (M7) and the showcase app (M9). Both talk to the API only."""
 
     title: str
     request_timeout_s: float = Field(gt=0)  # one answer can take ~20 s (router + SQL + answer)
     history_size: int = Field(ge=0)  # earlier questions kept on the page
+    brand: str = "org-intel"
+    site: str = ""
+    roles: list[UiRole] = []
+    default_role: str | None = None
+    failure_type_labels: dict[str, str] = {}
+    open_items: list[OpenItem] = []
     example_questions: list[ExampleQuestion] = []
+
+    @model_validator(mode="after")
+    def _default_role_exists(self) -> "UiConfig":
+        if self.default_role and self.default_role not in {r.label for r in self.roles}:
+            raise ValueError(f"ui.default_role '{self.default_role}' is not one of ui.roles")
+        return self
 
 
 class ClientConfig(_Strict):
@@ -233,6 +260,9 @@ class ClientConfig(_Strict):
     def _eval_level_is_known(self) -> "ClientConfig":
         if self.evaluation.access_level not in self.retrieval.access_levels:
             raise ValueError(f"evaluation.access_level '{self.evaluation.access_level}' is not in access_levels")
+        for role in self.ui.roles:
+            if role.access_level not in self.retrieval.access_levels:
+                raise ValueError(f"ui role '{role.label}': access level '{role.access_level}' is not in access_levels")
         tables = [t.structured.table for t in self.doc_types.values() if t.structured]
         if len(tables) != len(set(tables)):
             raise ValueError(f"two doc types use the same structured table: {tables}")

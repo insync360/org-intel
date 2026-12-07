@@ -137,3 +137,20 @@ def test_graph_route_follows_the_access_level(client: TestClient) -> None:
 def test_new_routes_need_the_key(client: TestClient) -> None:
     for path in ("/graph", "/eval/runs", "/eval/latest", "/eval/compare"):
         assert client.get(path).status_code == 401
+
+
+# --- M9: GET /app/config ---------------------------------------------------------------------------------
+
+def test_app_config_has_the_client_facts_the_web_app_shows(client: TestClient) -> None:
+    from org_intel.api.app import get_model_names
+    app.dependency_overrides[get_model_names] = lambda: {"llm": "big", "llm_light": "small", "embed": "e", "rerank": "r"}
+    body = client.get("/app/config", headers=H).json()
+    assert body["brand"] == "SoftNeurons" and body["site"] == "Kestrel Thermal, Plant 2"
+    assert {r["label"]: r["access_level"] for r in body["roles"]} == {
+        "Quality engineer": "internal", "Procurement manager": "confidential"}
+    assert body["default_role"] == "Procurement manager"
+    assert body["models"] == {"facts_summary": "big", "router_sql_answer": "big", "rewrite": "small", "embed": "e",
+                              "rerank": "r"}
+    assert body["failure_type_labels"]["numbers"] == "Numbers and totals"
+    assert [i["question"] for i in body["open_items"] if i["question"]] == ["Q27"]
+    assert client.get("/app/config").status_code == 401

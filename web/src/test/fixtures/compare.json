@@ -1,0 +1,456 @@
+{
+ "a": {
+  "meta": {
+   "git_commit": "4739eb7",
+   "access_level": "confidential",
+   "k": 5,
+   "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "llm_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "embed_model": "nvidia/nemotron-3.5-embed-1b",
+   "rerank_model": "nvidia/nemotron-3.5-rerank-8b",
+   "top_k": 20,
+   "top_n": 5,
+   "decline_threshold": -2.9,
+   "questions": 54,
+   "routing": "off",
+   "memory": "on",
+   "cache": "on",
+   "seconds": 325.0,
+   "api_calls": {
+    "new": 25,
+    "cached": 324,
+    "retries": 0
+   },
+   "run": "2026-12-07-router-off"
+  },
+  "metrics": {
+   "accuracy": {
+    "value": 0.583,
+    "part": 28,
+    "whole": 48
+   },
+   "wrong": {
+    "value": 0.062,
+    "part": 3,
+    "whole": 48
+   },
+   "false_declines": {
+    "value": 0.104,
+    "part": 5,
+    "whole": 48
+   },
+   "recall_at_k_search": {
+    "value": 0.871,
+    "part": null,
+    "whole": 43
+   },
+   "mrr": {
+    "value": 0.964,
+    "part": null,
+    "whole": null
+   },
+   "key_facts": {
+    "value": 0.785,
+    "part": null,
+    "whole": null
+   },
+   "citation_accuracy": {
+    "value": 0.953,
+    "part": 41,
+    "whole": 43
+   },
+   "not_found_precision": {
+    "value": 0.545,
+    "part": 6,
+    "whole": 11
+   },
+   "not_found_recall": {
+    "value": 1.0,
+    "part": 6,
+    "whole": 6
+   },
+   "precision_at_k": {
+    "value": 0.667,
+    "part": null,
+    "whole": 48
+   },
+   "faithfulness": {
+    "value": 0.977,
+    "part": 42,
+    "whole": 43
+   },
+   "latency_p50_s": {
+    "value": 0.4,
+    "part": null,
+    "whole": null
+   },
+   "latency_p95_s": {
+    "value": 2.41,
+    "part": null,
+    "whole": null
+   }
+  }
+ },
+ "b": {
+  "meta": {
+   "git_commit": "4739eb7",
+   "access_level": "confidential",
+   "k": 5,
+   "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "llm_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "embed_model": "nvidia/nemotron-3.5-embed-1b",
+   "rerank_model": "nvidia/nemotron-3.5-rerank-8b",
+   "top_k": 20,
+   "top_n": 5,
+   "decline_threshold": -2.9,
+   "questions": 54,
+   "routing": "on",
+   "memory": "on",
+   "cache": "on",
+   "seconds": 241.4,
+   "api_calls": {
+    "new": 22,
+    "cached": 366,
+    "retries": 0
+   },
+   "run": "2026-12-07-router-on-2"
+  },
+  "metrics": {
+   "accuracy": {
+    "value": 0.729,
+    "part": 35,
+    "whole": 48
+   },
+   "wrong": {
+    "value": 0.021,
+    "part": 1,
+    "whole": 48
+   },
+   "false_declines": {
+    "value": 0.042,
+    "part": 2,
+    "whole": 48
+   },
+   "recall_at_k_search": {
+    "value": 0.979,
+    "part": null,
+    "whole": 24
+   },
+   "mrr": {
+    "value": 0.964,
+    "part": null,
+    "whole": null
+   },
+   "key_facts": {
+    "value": 0.917,
+    "part": null,
+    "whole": null
+   },
+   "citation_accuracy": {
+    "value": 1.0,
+    "part": 46,
+    "whole": 46
+   },
+   "not_found_precision": {
+    "value": 0.75,
+    "part": 6,
+    "whole": 8
+   },
+   "not_found_recall": {
+    "value": 1.0,
+    "part": 6,
+    "whole": 6
+   },
+   "precision_at_k": {
+    "value": 0.667,
+    "part": null,
+    "whole": 48
+   },
+   "faithfulness": {
+    "value": 0.978,
+    "part": 45,
+    "whole": 46
+   },
+   "latency_p50_s": {
+    "value": 0.4,
+    "part": null,
+    "whole": null
+   },
+   "latency_p95_s": {
+    "value": 1.2,
+    "part": null,
+    "whole": null
+   }
+  }
+ },
+ "same_questions": true,
+ "by_type": [
+  {
+   "failure_type": "doc_says",
+   "n": 6,
+   "a": {
+    "correct": 4,
+    "answerable": 6
+   },
+   "b": {
+    "correct": 4,
+    "answerable": 6
+   }
+  },
+  {
+   "failure_type": "exact_id",
+   "n": 5,
+   "a": {
+    "correct": 5,
+    "answerable": 5
+   },
+   "b": {
+    "correct": 5,
+    "answerable": 5
+   }
+  },
+  {
+   "failure_type": "numbers",
+   "n": 8,
+   "a": {
+    "correct": 5,
+    "answerable": 8
+   },
+   "b": {
+    "correct": 8,
+    "answerable": 8
+   }
+  },
+  {
+   "failure_type": "multi_hop",
+   "n": 4,
+   "a": {
+    "correct": 2,
+    "answerable": 4
+   },
+   "b": {
+    "correct": 2,
+    "answerable": 4
+   }
+  },
+  {
+   "failure_type": "global_summary",
+   "n": 5,
+   "a": {
+    "correct": 4,
+    "answerable": 5
+   },
+   "b": {
+    "correct": 5,
+    "answerable": 5
+   }
+  },
+  {
+   "failure_type": "negation",
+   "n": 6,
+   "a": {
+    "correct": 2,
+    "answerable": 6
+   },
+   "b": {
+    "correct": 5,
+    "answerable": 6
+   }
+  },
+  {
+   "failure_type": "version",
+   "n": 4,
+   "a": {
+    "correct": 2,
+    "answerable": 4
+   },
+   "b": {
+    "correct": 2,
+    "answerable": 4
+   }
+  },
+  {
+   "failure_type": "visual",
+   "n": 2,
+   "a": {
+    "correct": 0,
+    "answerable": 2
+   },
+   "b": {
+    "correct": 0,
+    "answerable": 2
+   }
+  },
+  {
+   "failure_type": "layout",
+   "n": 2,
+   "a": {
+    "correct": 1,
+    "answerable": 2
+   },
+   "b": {
+    "correct": 1,
+    "answerable": 2
+   }
+  },
+  {
+   "failure_type": "unanswerable",
+   "n": 5,
+   "a": {
+    "correct": 0,
+    "answerable": 0
+   },
+   "b": {
+    "correct": 0,
+    "answerable": 0
+   }
+  },
+  {
+   "failure_type": "follow_up",
+   "n": 7,
+   "a": {
+    "correct": 3,
+    "answerable": 6
+   },
+   "b": {
+    "correct": 3,
+    "answerable": 6
+   }
+  }
+ ],
+ "flips": [
+  {
+   "id": "Q18",
+   "failure_type": "multi_hop",
+   "before": "false_decline",
+   "after": "partial",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "Does the contract with the supplier of the VB-2207 valve bodies renew automatically?",
+   "reason": "The answer correctly identifies the supplier, contract number, lack of renewal clause, and automatic renewal answer, but omits the key fact that the contract ends on 2027-03-31."
+  },
+  {
+   "id": "Q24",
+   "failure_type": "negation",
+   "before": "wrong",
+   "after": "correct",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "Which supplier contracts have no warranty clause?",
+   "reason": "Both suppliers with no warranty clause are named and match the reference; extra details do not contradict it."
+  },
+  {
+   "id": "Q25",
+   "failure_type": "negation",
+   "before": "wrong",
+   "after": "correct",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "Which supplier contracts do not renew automatically?",
+   "reason": "Both suppliers from the reference are named and both are stated to have no automatic renewal clause; the extra details do not contradict anything."
+  },
+  {
+   "id": "Q26",
+   "failure_type": "negation",
+   "before": "false_decline",
+   "after": "correct",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "Does the Lakeside Fasteners contract include a warranty?",
+   "reason": "The assistant confirms no warranty clause and correctly identifies contract CTR-2026-009, matching the reference with no contradictions."
+  },
+  {
+   "id": "Q27",
+   "failure_type": "negation",
+   "before": "correct",
+   "after": "partial",
+   "route": "sql",
+   "better": false,
+   "worse": true,
+   "question": "Which parts had no dimensional defects between July and November 2026?",
+   "reason": "HX-4412 and VB-2207 are correctly identified as having no dimensional defects, but the answer omits the key fact that only HX-4421 had dimensional defects (from PRESS-03)."
+  },
+  {
+   "id": "Q41",
+   "failure_type": "numbers",
+   "before": "partial",
+   "after": "correct",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "What was the total number of defects from January to June 2026?",
+   "reason": "The assistant states the correct total of 210 and lists all matching monthly defect counts for January through June 2026, with no contradictions."
+  },
+  {
+   "id": "Q42",
+   "failure_type": "numbers",
+   "before": "partial",
+   "after": "correct",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "How many leak defects did BRAZE-02 produce in total from January to November 2026?",
+   "reason": "The assistant states the total of 54 leak defects from January to November 2026, matching the reference, and the monthly counts sum to 54 with no contradictions."
+  },
+  {
+   "id": "Q43",
+   "failure_type": "numbers",
+   "before": "false_decline",
+   "after": "correct",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "Which machine recorded the most defects in total from January to November 2026?",
+   "reason": "The assistant identifies ASSY-1 as the machine with the most defects and states the correct total of 122 defects for January to November 2026, matching the reference with no contradictions."
+  },
+  {
+   "id": "Q44",
+   "failure_type": "global_summary",
+   "before": "partial",
+   "after": "correct",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "How did gasket misalignment defects develop from January to November 2026?",
+   "reason": "All key facts are present: steady at 13-16 per month January through June, then a monthly decline from 12 in July to 3 in November. The additional monthly figures (10, 6, 4) and total of 122 are consistent with, and do not contradict, the reference."
+  },
+  {
+   "id": "Q46",
+   "failure_type": "negation",
+   "before": "partial",
+   "after": "correct",
+   "route": "sql",
+   "better": true,
+   "worse": false,
+   "question": "Which supplier contracts do not give at least 24 months of warranty?",
+   "reason": "All suppliers and warranty durations from the reference are present with no contradictions."
+  }
+ ],
+ "regressions": [
+  {
+   "id": "Q27",
+   "failure_type": "negation",
+   "before": "correct",
+   "after": "partial",
+   "route": "sql",
+   "better": false,
+   "worse": true,
+   "question": "Which parts had no dimensional defects between July and November 2026?",
+   "reason": "HX-4412 and VB-2207 are correctly identified as having no dimensional defects, but the answer omits the key fact that only HX-4421 had dimensional defects (from PRESS-03)."
+  }
+ ],
+ "outcome_rank": {
+  "correct": 3,
+  "correct_decline": 3,
+  "partial": 2,
+  "not_judged": 2,
+  "false_decline": 1,
+  "wrong": 0,
+  "error": 0,
+  "answered_unanswerable": 0
+ }
+}
