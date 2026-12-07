@@ -331,6 +331,7 @@ def app_config(config: ClientConfig = Depends(get_config),
         },
         "proof": config.evaluation.proof.model_dump(),
         "k": config.evaluation.k,
+        "uploads": {"max_mb": config.uploads.max_mb, "allowed_extensions": config.uploads.allowed_extensions},
     }
 
 

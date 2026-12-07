@@ -77,12 +77,12 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
   - Part C done 2026-12-07: `/graph` (21 entities, 18 links as confidential; no contracts as internal), `/eval/runs`, `/eval/latest`, `/eval/compare`; precision@5 0.67, faithful 45/46, latency p50/p95 with the cache off. **M8 done.**
 
 ## M9 — Showcase web app (`web/`), built to `docs/design/`
-- [ ] React + Vite + TypeScript; styles from the tokens in `docs/design/README.md`; four routes: Ask, Knowledge, Proof, How it works
-- [ ] **Ask:** chat with memory and New chat; role switch; answer cards with numbered citations and the record table; route panel drawn from the live trace (SVG, smooth curves per design); Show the query
-- [ ] **Knowledge:** register with filters; upload with the live intake line; graph with Network view (force layout: react-force-graph or Cytoscape.js) and Path view (custom SVG), styled per design
-- [ ] **Proof:** tables and bars from `/eval/latest` and `/eval/compare`
-- [ ] **How it works:** static, per design
-- [ ] Streamlit page stays as a fallback
+- [x] React + Vite + TypeScript; styles from the tokens in `docs/design/README.md`; four routes: Ask, Knowledge, Proof, How it works
+- [x] **Ask:** chat with memory and New chat; role switch; answer cards with numbered citations and the record table; route panel drawn from the live trace (SVG, smooth curves per design); Show the query
+- [x] **Knowledge:** register with filters; upload with the live intake line; graph with Network view (force layout: react-force-graph or Cytoscape.js) and Path view (custom SVG), styled per design
+- [x] **Proof:** tables and bars from `/eval/latest` and `/eval/compare`
+- [x] **How it works:** static, per design
+- [x] Streamlit page stays as a fallback
 - Owner: compare each screen with `docs/design/screens/*.png` and list differences
 - Done when: the full demo flow works in the browser and matches the design
 

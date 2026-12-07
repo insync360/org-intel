@@ -1,0 +1,21 @@
+event: understood
+data: {"step": "understood", "elapsed_ms": 0, "question": "What warranty period is in our contract with Rheinmetall?", "access_level": "confidential", "levels": ["public", "internal", "confidential"], "follow_up": false}
+
+event: routed
+data: {"step": "routed", "elapsed_ms": 1, "route": "sql", "routing_on": true, "codes": [], "unknown_codes": []}
+
+event: sql_written
+data: {"step": "sql_written", "elapsed_ms": 2022, "sql": null, "attempt": 1, "tables": [], "reason": "no_sql"}
+
+event: fallback
+data: {"step": "fallback", "elapsed_ms": 2022, "from_route": "sql", "reason": "no_sql", "to_route": "search"}
+
+event: passages_found
+data: {"step": "passages_found", "elapsed_ms": 2267, "count": 20, "found_by": {"hybrid": 20}, "kind": "chunks"}
+
+event: reranked
+data: {"step": "reranked", "elapsed_ms": 2637, "top": [{"source": "CTR-2025-021.pdf", "page": 1, "score": -3.065065383911133, "found_by": "hybrid"}, {"source": "CTR-2026-012.pdf", "page": 1, "score": -3.1408731937408447, "found_by": "hybrid"}, {"source": "CTR-2026-015.pdf", "page": 1, "score": -3.189971923828125, "found_by": "hybrid"}, {"source": "CTR-2026-018.pdf", "page": 1, "score": -3.2055885791778564, "found_by": "hybrid"}, {"source": "CTR-2026-022.pdf", "page": 1, "score": -3.274897575378418, "found_by": "hybrid"}], "best_score": -3.065065383911133, "threshold": -2.9, "passed": false}
+
+event: declined
+data: {"step": "declined", "elapsed_ms": 2637, "route": "search", "reason": "low_score", "answer": {"question": "What warranty period is in our contract with Rheinmetall?", "found": false, "answer": "Not found in the documents.", "citations": [], "declined_reason": "low_score", "debug": {"access_level": "confidential", "ids": [], "unknown_ids": [], "route": "sql", "sql": null, "sql_reason": "no_sql", "sql_attempts": 1, "sql_detail": "", "sql_columns": [], "sql_rows": [], "fallback": "sql:no_sql", "candidates": 20, "top_rerank_score": -3.065065383911133, "sources": [{"source": "CTR-2025-021.pdf", "page": 1, "score": -3.065065383911133, "found_by": "hybrid"}, {"source": "CTR-2026-012.pdf", "page": 1, "score": -3.1408731937408447, "found_by": "hybrid"}, {"source": "CTR-2026-015.pdf", "page": 1, "score": -3.189971923828125, "found_by": "hybrid"}, {"source": "CTR-2026-018.pdf", "page": 1, "score": -3.2055885791778564, "found_by": "hybrid"}, {"source": "CTR-2026-022.pdf", "page": 1, "score": -3.274897575378418, "found_by": "hybrid"}]}, "route": "search", "rewritten_question": null}}
+

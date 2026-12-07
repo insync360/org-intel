@@ -1,13 +1,15 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ConfigProvider } from './config'
 import { Frame } from './shell/Frame'
+import { Ask } from './screens/ask/Ask'
 import { How } from './screens/How'
+import { Knowledge } from './screens/knowledge/Knowledge'
 import { Proof } from './screens/proof/Proof'
 
-function Later({ part }: { part: string }) {
+function NotFound() {
   return (
     <Frame>
-      <main className="main"><div className="notice">This screen arrives in M9 {part}.</div></main>
+      <main className="main"><div className="notice">No such page. Use the tabs above.</div></main>
     </Frame>
   )
 }
@@ -17,11 +19,11 @@ export default function App() {
     <BrowserRouter>
       <ConfigProvider>
         <Routes>
-          <Route path="/" element={<Later part="part B" />} />
-          <Route path="/knowledge" element={<Later part="part C" />} />
+          <Route path="/" element={<Ask />} />
+          <Route path="/knowledge" element={<Knowledge />} />
           <Route path="/proof" element={<Proof />} />
           <Route path="/how" element={<How />} />
-          <Route path="*" element={<Later part="(unknown page)" />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </ConfigProvider>
     </BrowserRouter>

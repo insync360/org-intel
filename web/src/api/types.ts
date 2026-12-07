@@ -17,6 +17,7 @@ export type AppConfig = {
   models: { facts_summary: string; router_sql_answer: string; rewrite: string; embed: string; rerank: string }
   proof: { baseline: string; current: string; regression_upto: number }
   k: number
+  uploads: { max_mb: number; allowed_extensions: string[] }
 }
 
 /** One Proof number: value (a rate or score) and/or "part of whole". null = the run doesn't have it. */
@@ -55,4 +56,49 @@ export type RegisterTotals = {
   by_type: Record<string, number>
   by_department: Record<string, number>
   facts: Record<string, { rows: number; documents: number }>
+}
+
+// --- M9 part B: answers and the live trace (POST /ask/stream) ---------------------------------------------------
+
+export type Citation = { n: number; source: string; doc_no: string; version: string; page: number; title: string; snippet: string }
+
+export type Answer = {
+  question: string
+  found: boolean
+  answer: string
+  citations: Citation[]
+  declined_reason: string | null
+  route: string
+  rewritten_question: string | null
+  debug: Record<string, unknown>
+}
+
+/** One server-sent event from /ask/stream: `step` names it; the rest depends on the step. */
+export type TraceEvent = { step: string; elapsed_ms: number; [detail: string]: unknown }
+
+// --- M9 part C: the register and upload jobs (GET /documents, POST /documents, GET /jobs/{id}) -------------------
+
+export type RegisterDoc = {
+  source: string
+  doc_no: string
+  title: string
+  department: string
+  doc_type: string
+  version: string
+  date: string | null
+  is_latest: boolean
+  access_level: string
+  status: string
+}
+export type Register = { documents: RegisterDoc[]; totals: RegisterTotals }
+
+export type StageStatus = 'waiting' | 'running' | 'done' | 'skipped' | 'failed'
+export type Job = {
+  job_id: string
+  file: string
+  status: 'queued' | 'running' | 'done' | 'failed'
+  stages: { stage: string; status: StageStatus; detail: string }[]
+  result: { status: string; source: string; doc_no: string; doc_type: string; passages: number; fact_rows: number; summarized: boolean } | null
+  error: string
+  seconds: number | null
 }

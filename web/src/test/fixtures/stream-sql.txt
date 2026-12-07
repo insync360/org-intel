@@ -1,0 +1,18 @@
+event: understood
+data: {"step": "understood", "elapsed_ms": 0, "question": "Which supplier contracts have no warranty clause?", "access_level": "confidential", "levels": ["public", "internal", "confidential"], "follow_up": false}
+
+event: routed
+data: {"step": "routed", "elapsed_ms": 1, "route": "sql", "routing_on": true, "codes": [], "unknown_codes": []}
+
+event: sql_written
+data: {"step": "sql_written", "elapsed_ms": 3954, "sql": "SELECT supplier, country, supplies, has_warranty_clause, warranty_months, source AS sources FROM contracts WHERE has_warranty_clause = false ORDER BY supplier", "attempt": 1, "tables": ["contracts"], "reason": ""}
+
+event: guarded
+data: {"step": "guarded", "elapsed_ms": 3955, "ok": true, "reason": ""}
+
+event: rows_found
+data: {"step": "rows_found", "elapsed_ms": 3967, "ok": true, "count": 2, "columns": ["supplier", "country", "supplies", "has_warranty_clause", "warranty_months", "sources"], "rows": [["Bharat Steel Plates Pvt. Ltd.", "India", "SS316L heat-exchanger plates for HX-4421 according to the Buyer's specifications and purchase orders.", "False", "", "CTR-2026-003.pdf"], ["Lakeside Fasteners Inc.", "USA", "TB-M16 tie-bolts for HX-4421 according to the Buyer's specifications and purchase orders", "False", "", "CTR-2026-009.pdf"]], "truncated": false}
+
+event: answered
+data: {"step": "answered", "elapsed_ms": 3981, "route": "sql", "answer": {"question": "Which supplier contracts have no warranty clause?", "found": true, "answer": "Bharat Steel Plates Pvt. Ltd. (India) and Lakeside Fasteners Inc. (USA) have supplier contracts with no warranty clause, as documented in CTR-2026-003.pdf and CTR-2026-009.pdf respectively.", "citations": [{"n": 1, "source": "CTR-2026-003.pdf", "doc_no": "CTR-2026-003", "version": "1", "page": 1, "title": "Supply Agreement - Bharat Steel Plates Pvt. Ltd.", "snippet": "supplier=Bharat Steel Plates Pvt. Ltd., country=India, supplies=SS316L heat-exchanger plates for HX-4421 according to the Buyer's specifications and purchase orders., has_warranty_clause=False, warran"}, {"n": 2, "source": "CTR-2026-009.pdf", "doc_no": "CTR-2026-009", "version": "1", "page": 1, "title": "Supply Agreement - Lakeside Fasteners Inc.", "snippet": "supplier=Lakeside Fasteners Inc., country=USA, supplies=TB-M16 tie-bolts for HX-4421 according to the Buyer's specifications and purchase orders, has_warranty_clause=False, warranty_months=None"}], "declined_reason": null, "debug": {"access_level": "confidential", "ids": [], "unknown_ids": [], "route": "sql", "sql": "SELECT supplier, country, supplies, has_warranty_clause, warranty_months, source AS sources FROM contracts WHERE has_warranty_clause = false ORDER BY supplier", "sql_reason": "", "sql_attempts": 1, "sql_detail": "", "sql_columns": ["supplier", "country", "supplies", "has_warranty_clause", "warranty_months", "sources"], "sql_rows": [["Bharat Steel Plates Pvt. Ltd.", "India", "SS316L heat-exchanger plates for HX-4421 according to the Buyer's specifications and purchase orders.", "False", "None", "CTR-2026-003.pdf"], ["Lakeside Fasteners Inc.", "USA", "TB-M16 tie-bolts for HX-4421 according to the Buyer's specifications and purchase orders", "False", "None", "CTR-2026-009.pdf"]]}, "route": "sql", "rewritten_question": null}}
+

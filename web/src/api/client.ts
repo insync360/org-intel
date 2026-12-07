@@ -45,3 +45,12 @@ export function explain(error: unknown): string {
   if (error instanceof TypeError) return 'Cannot reach the API. Start it with ./dev.ps1 run.'
   return String(error)
 }
+
+/** Send one file as multipart form data (POST /documents). */
+export async function apiUpload<T>(path: string, file: File): Promise<T> {
+  const form = new FormData()
+  form.append('file', file)
+  const response = await fetch(API_BASE + path, { method: 'POST', body: form })
+  if (!response.ok) throw new ApiError(response.status, await detail(response))
+  return (await response.json()) as T
+}

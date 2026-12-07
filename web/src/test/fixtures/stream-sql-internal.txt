@@ -1,0 +1,27 @@
+event: understood
+data: {"step": "understood", "elapsed_ms": 0, "question": "Which supplier contracts have no warranty clause?", "access_level": "internal", "levels": ["public", "internal"], "follow_up": false}
+
+event: routed
+data: {"step": "routed", "elapsed_ms": 1, "route": "sql", "routing_on": true, "codes": [], "unknown_codes": []}
+
+event: sql_written
+data: {"step": "sql_written", "elapsed_ms": 69, "sql": "SELECT supplier, country, supplies, start_date, end_date, source AS sources FROM contracts WHERE has_warranty_clause = false ORDER BY supplier", "attempt": 1, "tables": ["contracts"], "reason": ""}
+
+event: guarded
+data: {"step": "guarded", "elapsed_ms": 69, "ok": true, "reason": ""}
+
+event: rows_found
+data: {"step": "rows_found", "elapsed_ms": 80, "ok": true, "count": 0, "columns": ["supplier", "country", "supplies", "start_date", "end_date", "sources"], "rows": [], "truncated": false}
+
+event: fallback
+data: {"step": "fallback", "elapsed_ms": 80, "from_route": "sql", "reason": "no_rows", "to_route": "search"}
+
+event: passages_found
+data: {"step": "passages_found", "elapsed_ms": 548, "count": 20, "found_by": {"hybrid": 20}, "kind": "chunks"}
+
+event: reranked
+data: {"step": "reranked", "elapsed_ms": 549, "top": [{"source": "SOP-QA-001_Rev2.pdf", "page": 1, "score": -3.560180902481079, "found_by": "hybrid"}, {"source": "QB-2026-Q3.pdf", "page": 1, "score": -3.573560953140259, "found_by": "hybrid"}, {"source": "SPEC-GK-118.pdf", "page": 1, "score": -3.5830471515655518, "found_by": "hybrid"}, {"source": "SOP-QA-003.pdf", "page": 1, "score": -3.656130790710449, "found_by": "hybrid"}, {"source": "SOP-QA-001_Rev2.pdf", "page": 1, "score": -3.667038679122925, "found_by": "hybrid"}], "best_score": -3.560180902481079, "threshold": -2.9, "passed": false}
+
+event: declined
+data: {"step": "declined", "elapsed_ms": 549, "route": "search", "reason": "low_score", "answer": {"question": "Which supplier contracts have no warranty clause?", "found": false, "answer": "Not found in the documents.", "citations": [], "declined_reason": "low_score", "debug": {"access_level": "internal", "ids": [], "unknown_ids": [], "route": "sql", "sql": "SELECT supplier, country, supplies, start_date, end_date, source AS sources FROM contracts WHERE has_warranty_clause = false ORDER BY supplier", "sql_reason": "no_rows", "sql_attempts": 1, "sql_detail": "", "sql_columns": ["supplier", "country", "supplies", "start_date", "end_date", "sources"], "sql_rows": [], "fallback": "sql:no_rows", "candidates": 20, "top_rerank_score": -3.560180902481079, "sources": [{"source": "SOP-QA-001_Rev2.pdf", "page": 1, "score": -3.560180902481079, "found_by": "hybrid"}, {"source": "QB-2026-Q3.pdf", "page": 1, "score": -3.573560953140259, "found_by": "hybrid"}, {"source": "SPEC-GK-118.pdf", "page": 1, "score": -3.5830471515655518, "found_by": "hybrid"}, {"source": "SOP-QA-003.pdf", "page": 1, "score": -3.656130790710449, "found_by": "hybrid"}, {"source": "SOP-QA-001_Rev2.pdf", "page": 1, "score": -3.667038679122925, "found_by": "hybrid"}]}, "route": "search", "rewritten_question": null}}
+

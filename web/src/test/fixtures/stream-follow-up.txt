@@ -1,0 +1,21 @@
+event: understood
+data: {"step": "understood", "elapsed_ms": 0, "question": "When does the Lakeside one end?", "access_level": "confidential", "levels": ["public", "internal", "confidential"], "follow_up": true}
+
+event: rewritten
+data: {"step": "rewritten", "elapsed_ms": 568, "typed": "When does the Lakeside one end?", "question": "When does the Lakeside Fasteners Inc. (USA) contract end?", "status": "rewritten"}
+
+event: routed
+data: {"step": "routed", "elapsed_ms": 2318, "route": "sql", "routing_on": true, "codes": [], "unknown_codes": []}
+
+event: sql_written
+data: {"step": "sql_written", "elapsed_ms": 10530, "sql": "SELECT supplier, country, end_date, source AS sources FROM contracts WHERE supplier ILIKE '%Lakeside Fasteners Inc.%' AND country ILIKE 'USA'", "attempt": 1, "tables": ["contracts"], "reason": ""}
+
+event: guarded
+data: {"step": "guarded", "elapsed_ms": 10530, "ok": true, "reason": ""}
+
+event: rows_found
+data: {"step": "rows_found", "elapsed_ms": 10542, "ok": true, "count": 1, "columns": ["supplier", "country", "end_date", "sources"], "rows": [["Lakeside Fasteners Inc.", "USA", "2027-01-31", "CTR-2026-009.pdf"]], "truncated": false}
+
+event: answered
+data: {"step": "answered", "elapsed_ms": 12700, "route": "sql", "answer": {"question": "When does the Lakeside one end?", "found": true, "answer": "The Lakeside Fasteners Inc. (USA) contract ends on 2027-01-31.", "citations": [{"n": 1, "source": "CTR-2026-009.pdf", "doc_no": "CTR-2026-009", "version": "1", "page": 1, "title": "Supply Agreement - Lakeside Fasteners Inc.", "snippet": "supplier=Lakeside Fasteners Inc., country=USA, end_date=2027-01-31"}], "declined_reason": null, "debug": {"access_level": "confidential", "rewrite": "rewritten", "ids": [], "unknown_ids": [], "route": "sql", "sql": "SELECT supplier, country, end_date, source AS sources FROM contracts WHERE supplier ILIKE '%Lakeside Fasteners Inc.%' AND country ILIKE 'USA'", "sql_reason": "", "sql_attempts": 1, "sql_detail": "", "sql_columns": ["supplier", "country", "end_date", "sources"], "sql_rows": [["Lakeside Fasteners Inc.", "USA", "2027-01-31", "CTR-2026-009.pdf"]]}, "route": "sql", "rewritten_question": "When does the Lakeside Fasteners Inc. (USA) contract end?"}}
+

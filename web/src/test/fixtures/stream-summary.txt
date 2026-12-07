@@ -1,0 +1,18 @@
+event: understood
+data: {"step": "understood", "elapsed_ms": 0, "question": "What is the trend in leak defects on BRAZE-02 from July to November 2026?", "access_level": "confidential", "levels": ["public", "internal", "confidential"], "follow_up": false}
+
+event: routed
+data: {"step": "routed", "elapsed_ms": 466, "route": "sql", "routing_on": true, "codes": ["BRAZE-02"], "unknown_codes": []}
+
+event: sql_written
+data: {"step": "sql_written", "elapsed_ms": 7541, "sql": "WITH filtered AS (\n  SELECT period, defect_count, source\n  FROM defects\n  WHERE machine = 'BRAZE-02'\n    AND defect_type ILIKE '%leak%'\n    AND period BETWEEN '2026-07' AND '2026-11'\n)\nSELECT\n  period,\n  SUM(defect_count) AS leak_defect_count,\n  string_agg(DISTINCT source, ', ') AS sources\nFROM filtered\nGROUP BY period\nORDER BY period", "attempt": 1, "tables": ["defects"], "reason": ""}
+
+event: guarded
+data: {"step": "guarded", "elapsed_ms": 7542, "ok": true, "reason": ""}
+
+event: rows_found
+data: {"step": "rows_found", "elapsed_ms": 7554, "ok": true, "count": 5, "columns": ["period", "leak_defect_count", "sources"], "rows": [["2026-07", "3", "QC-2026-07.pdf"], ["2026-08", "5", "QC-2026-08.pdf"], ["2026-09", "8", "QC-2026-09.pdf"], ["2026-10", "12", "QC-2026-10.pdf"], ["2026-11", "15", "QC-2026-11.pdf"]], "truncated": false}
+
+event: answered
+data: {"step": "answered", "elapsed_ms": 7566, "route": "sql", "answer": {"question": "What is the trend in leak defects on BRAZE-02 from July to November 2026?", "found": true, "answer": "Leak defects on BRAZE-02 rose steadily each month from July to November 2026, increasing from 3 in July 2026 to 15 in November 2026 (5 in August, 8 in September, and 12 in October).", "citations": [{"n": 1, "source": "QC-2026-07.pdf", "doc_no": "QC-2026-07", "version": "1", "page": 1, "title": "Monthly Quality Report - July 2026", "snippet": "period=2026-07, leak_defect_count=3"}, {"n": 2, "source": "QC-2026-08.pdf", "doc_no": "QC-2026-08", "version": "1", "page": 1, "title": "Monthly Quality Report - August 2026", "snippet": "period=2026-08, leak_defect_count=5"}, {"n": 3, "source": "QC-2026-09.pdf", "doc_no": "QC-2026-09", "version": "1", "page": 1, "title": "Monthly Quality Report - September 2026", "snippet": "period=2026-09, leak_defect_count=8"}, {"n": 4, "source": "QC-2026-10.pdf", "doc_no": "QC-2026-10", "version": "1", "page": 1, "title": "Monthly Quality Report - October 2026", "snippet": "period=2026-10, leak_defect_count=12"}, {"n": 5, "source": "QC-2026-11.pdf", "doc_no": "QC-2026-11", "version": "1", "page": 1, "title": "Monthly Quality Report - November 2026", "snippet": "period=2026-11, leak_defect_count=15"}], "declined_reason": null, "debug": {"access_level": "confidential", "ids": ["BRAZE-02"], "unknown_ids": [], "route": "sql", "sql": "WITH filtered AS (\n  SELECT period, defect_count, source\n  FROM defects\n  WHERE machine = 'BRAZE-02'\n    AND defect_type ILIKE '%leak%'\n    AND period BETWEEN '2026-07' AND '2026-11'\n)\nSELECT\n  period,\n  SUM(defect_count) AS leak_defect_count,\n  string_agg(DISTINCT source, ', ') AS sources\nFROM filtered\nGROUP BY period\nORDER BY period", "sql_reason": "", "sql_attempts": 1, "sql_detail": "", "sql_columns": ["period", "leak_defect_count", "sources"], "sql_rows": [["2026-07", "3", "QC-2026-07.pdf"], ["2026-08", "5", "QC-2026-08.pdf"], ["2026-09", "8", "QC-2026-09.pdf"], ["2026-10", "12", "QC-2026-10.pdf"], ["2026-11", "15", "QC-2026-11.pdf"]]}, "route": "sql", "rewritten_question": null}}
+

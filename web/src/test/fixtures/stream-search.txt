@@ -1,0 +1,15 @@
+event: understood
+data: {"step": "understood", "elapsed_ms": 0, "question": "How often must torque wrenches be calibrated?", "access_level": "internal", "levels": ["public", "internal"], "follow_up": false}
+
+event: routed
+data: {"step": "routed", "elapsed_ms": 1, "route": "search", "routing_on": true, "codes": [], "unknown_codes": []}
+
+event: passages_found
+data: {"step": "passages_found", "elapsed_ms": 448, "count": 20, "found_by": {"hybrid": 20}, "kind": "chunks"}
+
+event: reranked
+data: {"step": "reranked", "elapsed_ms": 449, "top": [{"source": "SOP-QA-004.pdf", "page": 1, "score": -1.5131741762161255, "found_by": "hybrid"}, {"source": "SOP-QA-004.pdf", "page": 1, "score": -2.445218324661255, "found_by": "hybrid"}, {"source": "SOP-QA-004.pdf", "page": 1, "score": -2.5435619354248047, "found_by": "hybrid"}, {"source": "SOP-QA-002.pdf", "page": 1, "score": -2.545775890350342, "found_by": "hybrid"}, {"source": "SOP-QA-002.pdf", "page": 1, "score": -2.794370651245117, "found_by": "hybrid"}], "best_score": -1.5131741762161255, "threshold": -2.9, "passed": true}
+
+event: answered
+data: {"step": "answered", "elapsed_ms": 450, "route": "search", "answer": {"question": "How often must torque wrenches be calibrated?", "found": true, "answer": "Torque wrenches must be calibrated every 6 months or 5,000 cycles, whichever comes first [1].", "citations": [{"n": 1, "source": "SOP-QA-004.pdf", "doc_no": "SOP-QA-004", "version": "4", "page": 1, "title": "Calibration of Measuring and Torque Tools", "snippet": "2. Calibration intervals\nInstrument Interval Tolerance\nTorque wrenches every 6 months or 5,000 cycles,\nwhichever comes first\n±4%\nVernier calipers every 12 months ±0.02 mm\nPressure gauges every 12 mont"}], "declined_reason": null, "debug": {"access_level": "internal", "ids": [], "unknown_ids": [], "route": "search", "candidates": 20, "top_rerank_score": -1.5131741762161255, "sources": [{"source": "SOP-QA-004.pdf", "page": 1, "score": -1.5131741762161255, "found_by": "hybrid"}, {"source": "SOP-QA-004.pdf", "page": 1, "score": -2.445218324661255, "found_by": "hybrid"}, {"source": "SOP-QA-004.pdf", "page": 1, "score": -2.5435619354248047, "found_by": "hybrid"}, {"source": "SOP-QA-002.pdf", "page": 1, "score": -2.545775890350342, "found_by": "hybrid"}, {"source": "SOP-QA-002.pdf", "page": 1, "score": -2.794370651245117, "found_by": "hybrid"}]}, "route": "search", "rewritten_question": null}}
+

@@ -1,0 +1,538 @@
+{
+ "nodes": [
+  {
+   "id": "machine:assy-1",
+   "type": "machine",
+   "label": "ASSY-1",
+   "links": 1,
+   "props": {},
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "id": "machine:braze-02",
+   "type": "machine",
+   "label": "BRAZE-02",
+   "links": 1,
+   "props": {},
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "id": "machine:cnc-07",
+   "type": "machine",
+   "label": "CNC-07",
+   "links": 1,
+   "props": {},
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "id": "machine:cnc-11",
+   "type": "machine",
+   "label": "CNC-11",
+   "links": 1,
+   "props": {},
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "id": "machine:press-03",
+   "type": "machine",
+   "label": "PRESS-03",
+   "links": 1,
+   "props": {},
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "id": "part:hx-4412",
+   "type": "part",
+   "label": "HX-4412",
+   "links": 2,
+   "props": {},
+   "sources": [
+    "SPEC-HX-4412.pdf"
+   ]
+  },
+  {
+   "id": "part:hx-4421",
+   "type": "part",
+   "label": "HX-4421",
+   "links": 5,
+   "props": {},
+   "sources": [
+    "SPEC-GK-118.pdf",
+    "SPEC-HX-4421_RevB.pdf"
+   ]
+  },
+  {
+   "id": "part:vb-2207",
+   "type": "part",
+   "label": "VB-2207",
+   "links": 3,
+   "props": {},
+   "sources": [
+    "SPEC-VB-2207.pdf"
+   ]
+  },
+  {
+   "id": "component:body material cast stainless cf8m",
+   "type": "component",
+   "label": "Body material cast stainless CF8M",
+   "links": 2,
+   "props": {
+    "name": "Body material cast stainless CF8M"
+   },
+   "sources": [
+    "SPEC-VB-2207.pdf"
+   ]
+  },
+  {
+   "id": "component:gk-118",
+   "type": "component",
+   "label": "GK-118",
+   "links": 2,
+   "props": {
+    "name": "Gasket GK-118 (EPDM)",
+    "code": "GK-118"
+   },
+   "sources": [
+    "SPEC-GK-118.pdf",
+    "SPEC-HX-4421_RevB.pdf"
+   ]
+  },
+  {
+   "id": "component:plate material stainless steel ss304",
+   "type": "component",
+   "label": "Plate material stainless steel SS304",
+   "links": 1,
+   "props": {
+    "name": "Plate material stainless steel SS304"
+   },
+   "sources": [
+    "SPEC-HX-4412.pdf"
+   ]
+  },
+  {
+   "id": "component:plate material stainless steel ss316l",
+   "type": "component",
+   "label": "Plate material stainless steel SS316L",
+   "links": 2,
+   "props": {
+    "name": "Plate material stainless steel SS316L"
+   },
+   "sources": [
+    "SPEC-HX-4421_RevB.pdf"
+   ]
+  },
+  {
+   "id": "component:tb-m16",
+   "type": "component",
+   "label": "TB-M16",
+   "links": 2,
+   "props": {
+    "name": "Tie-bolts TB-M16, 8 pieces",
+    "code": "TB-M16"
+   },
+   "sources": [
+    "SPEC-HX-4421_RevB.pdf"
+   ]
+  },
+  {
+   "id": "supplier:bharat steel plates pvt ltd",
+   "type": "supplier",
+   "label": "Bharat Steel Plates Pvt. Ltd.",
+   "links": 2,
+   "props": {
+    "country": "India"
+   },
+   "sources": [
+    "CTR-2026-003.pdf"
+   ]
+  },
+  {
+   "id": "supplier:lakeside fasteners inc",
+   "type": "supplier",
+   "label": "Lakeside Fasteners Inc.",
+   "links": 2,
+   "props": {
+    "country": "USA"
+   },
+   "sources": [
+    "CTR-2026-009.pdf"
+   ]
+  },
+  {
+   "id": "supplier:nordseal gmbh",
+   "type": "supplier",
+   "label": "Nordseal GmbH",
+   "links": 1,
+   "props": {},
+   "sources": [
+    "SPEC-GK-118.pdf"
+   ]
+  },
+  {
+   "id": "supplier:ostrava precision castings s r o",
+   "type": "supplier",
+   "label": "Ostrava Precision Castings s.r.o.",
+   "links": 2,
+   "props": {
+    "country": "Czech Republic"
+   },
+   "sources": [
+    "CTR-2025-021.pdf"
+   ]
+  },
+  {
+   "id": "contract:ctr-2025-021",
+   "type": "contract",
+   "label": "CTR-2025-021",
+   "links": 1,
+   "props": {
+    "end_date": "2027-03-31",
+    "has_renewal_clause": false,
+    "has_warranty_clause": true,
+    "warranty_months": 12
+   },
+   "sources": [
+    "CTR-2025-021.pdf"
+   ]
+  },
+  {
+   "id": "contract:ctr-2026-003",
+   "type": "contract",
+   "label": "CTR-2026-003",
+   "links": 1,
+   "props": {
+    "end_date": "2027-01-14",
+    "has_renewal_clause": true,
+    "has_warranty_clause": false
+   },
+   "sources": [
+    "CTR-2026-003.pdf"
+   ]
+  },
+  {
+   "id": "contract:ctr-2026-009",
+   "type": "contract",
+   "label": "CTR-2026-009",
+   "links": 1,
+   "props": {
+    "end_date": "2027-01-31",
+    "has_renewal_clause": false,
+    "has_warranty_clause": false
+   },
+   "sources": [
+    "CTR-2026-009.pdf"
+   ]
+  }
+ ],
+ "links": [
+  {
+   "source": "machine:braze-02",
+   "target": "part:hx-4412",
+   "type": "has_defects_on",
+   "props": {
+    "defects": 54,
+    "defect_types": {
+     "leak": 54
+    }
+   },
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "source": "machine:cnc-07",
+   "target": "part:vb-2207",
+   "type": "has_defects_on",
+   "props": {
+    "defects": 110,
+    "defect_types": {
+     "porosity": 110
+    }
+   },
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "source": "machine:press-03",
+   "target": "part:hx-4421",
+   "type": "has_defects_on",
+   "props": {
+    "defects": 53,
+    "defect_types": {
+     "dimensional": 53
+    }
+   },
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "source": "machine:assy-1",
+   "target": "part:hx-4421",
+   "type": "has_defects_on",
+   "props": {
+    "defects": 122,
+    "defect_types": {
+     "gasket misalignment": 122
+    }
+   },
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "source": "machine:cnc-11",
+   "target": "part:vb-2207",
+   "type": "has_defects_on",
+   "props": {
+    "defects": 30,
+    "defect_types": {
+     "surface scratch": 30
+    }
+   },
+   "sources": [
+    "QC-2026-01.pdf",
+    "QC-2026-02.pdf",
+    "QC-2026-03.pdf",
+    "QC-2026-04.pdf",
+    "QC-2026-05.pdf",
+    "QC-2026-06.pdf",
+    "QC-2026-07.pdf",
+    "QC-2026-08.pdf",
+    "QC-2026-09.pdf",
+    "QC-2026-10.pdf",
+    "QC-2026-11.pdf"
+   ]
+  },
+  {
+   "source": "part:hx-4421",
+   "target": "component:gk-118",
+   "type": "uses",
+   "props": {},
+   "sources": [
+    "SPEC-GK-118.pdf",
+    "SPEC-HX-4421_RevB.pdf"
+   ]
+  },
+  {
+   "source": "component:gk-118",
+   "target": "supplier:nordseal gmbh",
+   "type": "supplied_by",
+   "props": {
+    "matched_by": "supplier named in the spec"
+   },
+   "sources": [
+    "SPEC-GK-118.pdf"
+   ]
+  },
+  {
+   "source": "part:hx-4412",
+   "target": "component:plate material stainless steel ss304",
+   "type": "uses",
+   "props": {},
+   "sources": [
+    "SPEC-HX-4412.pdf"
+   ]
+  },
+  {
+   "source": "part:hx-4421",
+   "target": "component:plate material stainless steel ss316l",
+   "type": "uses",
+   "props": {},
+   "sources": [
+    "SPEC-HX-4421_RevB.pdf"
+   ]
+  },
+  {
+   "source": "component:plate material stainless steel ss316l",
+   "target": "supplier:bharat steel plates pvt ltd",
+   "type": "supplied_by",
+   "props": {
+    "matched_by": "part code and component word in the scope"
+   },
+   "sources": [
+    "CTR-2026-003.pdf"
+   ]
+  },
+  {
+   "source": "supplier:bharat steel plates pvt ltd",
+   "target": "contract:ctr-2026-003",
+   "type": "under_contract",
+   "props": {},
+   "sources": [
+    "CTR-2026-003.pdf"
+   ]
+  },
+  {
+   "source": "part:hx-4421",
+   "target": "component:tb-m16",
+   "type": "uses",
+   "props": {},
+   "sources": [
+    "SPEC-HX-4421_RevB.pdf"
+   ]
+  },
+  {
+   "source": "component:tb-m16",
+   "target": "supplier:lakeside fasteners inc",
+   "type": "supplied_by",
+   "props": {
+    "matched_by": "component code in the scope"
+   },
+   "sources": [
+    "CTR-2026-009.pdf"
+   ]
+  },
+  {
+   "source": "supplier:lakeside fasteners inc",
+   "target": "contract:ctr-2026-009",
+   "type": "under_contract",
+   "props": {},
+   "sources": [
+    "CTR-2026-009.pdf"
+   ]
+  },
+  {
+   "source": "part:vb-2207",
+   "target": "component:body material cast stainless cf8m",
+   "type": "uses",
+   "props": {},
+   "sources": [
+    "SPEC-VB-2207.pdf"
+   ]
+  },
+  {
+   "source": "component:body material cast stainless cf8m",
+   "target": "supplier:ostrava precision castings s r o",
+   "type": "supplied_by",
+   "props": {
+    "matched_by": "supplier named in the spec"
+   },
+   "sources": [
+    "CTR-2025-021.pdf"
+   ]
+  },
+  {
+   "source": "supplier:ostrava precision castings s r o",
+   "target": "contract:ctr-2025-021",
+   "type": "under_contract",
+   "props": {},
+   "sources": [
+    "CTR-2025-021.pdf"
+   ]
+  }
+ ],
+ "counts": {
+  "nodes": 20,
+  "links": 17,
+  "by_type": {
+   "machine": 5,
+   "part": 3,
+   "component": 5,
+   "supplier": 4,
+   "contract": 3
+  }
+ },
+ "built_from": "postgres"
+}

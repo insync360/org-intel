@@ -15,7 +15,7 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M6 Structured extraction + summaries | Done. Facts → Postgres (55/55 defect rows, 8/8 contracts exact), summaries, router sql/summary/search with fallback. Router off → on (round 2): 25/42 → 32/42; numbers 5/8 → 8/8, negation 2/6 → 5/6, global_summary 4/5 → 5/5. Open: Q27 regression (partial), Q18 partial |
 | M7 Simple UI | Done. Streamlit page (`./dev.ps1 ui`, http://localhost:8501) talks to `POST /ask`: answer, sources, route, SQL + rows, access-level switch. Checked in Chrome. Owner: record demo video |
 | M8 Backend for the showcase | **Done**: security + conversation memory (follow-ups 7/7); live trace `/ask/stream`, document register, upload jobs, PDF file route; graph from the fact tables, Proof endpoints, precision@5 / faithfulness / latency |
-| M9 Showcase web app | Part A done (`web/`: frame, How it works, Proof; `GET /app/config`). Next: Part B (Ask), Part C (Knowledge) |
+| M9 Showcase web app | Done: Ask (memory, role switch, citations, live route panel), Knowledge (register, upload with live stages, graph Network + Path), Proof, How it works. Live on the server |
 | M10 Deploy to AWS | **Live** at https://15-252-230-2.sslip.io (login required; logins in the owner's `.env.logins`). EC2 `i-07c2fc0f9d4b40ab5`, t4g.xlarge, ap-south-1, Elastic IP 15.252.230.2. Ship changes with `git push` + `./dev.ps1 deploy` |
 
 ## Decisions made so far (and why)
