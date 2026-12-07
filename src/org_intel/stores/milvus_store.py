@@ -39,6 +39,8 @@ class ChunkStore(Protocol):
 
     def revisions(self, doc_no: str) -> list[dict[str, str]]: ...
 
+    def delete_document(self, source: str) -> None: ...
+
     def set_latest(self, doc_no: str, latest_source: str) -> int: ...
 
 
@@ -129,8 +131,16 @@ class MilvusChunkStore:
         rows = [{**asdict(chunk), "dense": vector} for chunk, vector in zip(chunks, vectors)]
         self._client.insert(self.collection, rows)
 
+    def doc_no_of(self, source: str) -> str | None:
+        """The document number a stored file was read as (None if the file isn't stored)."""
+        if not self.exists():
+            return None
+        rows = self._client.query(self.collection, filter=f"source == {_quote(source)} and chunk_index == 0",
+                                  output_fields=["doc_no"], **_STRONG)
+        return rows[0]["doc_no"] if rows else None
+
     def delete_document(self, source: str) -> None:
-        """Remove every chunk of one file (tests clean up with this; the API has no delete yet)."""
+        """Remove every chunk of one file (scripts/remove_document.py; tests clean up with this)."""
         if self.exists():
             self._client.delete(self.collection, filter=f"source == {_quote(source)}")
 

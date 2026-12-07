@@ -6,6 +6,7 @@
 #   ./dev.ps1 deploy logs [service] last 200 log lines (api, caddy, streamlit, milvus, postgres, neo4j ...)
 #   ./dev.ps1 deploy backup         Postgres dump + eval/results + data/uploads -> backups/<date-time>/ on this laptop
 #   ./dev.ps1 deploy hash           make a bcrypt hash for a login password (for LOGIN_*_HASH)
+#   ./dev.ps1 deploy remove <file>  take one document (e.g. a test upload) out of the server's knowledge base
 #
 # Server address and key come from DEPLOY_HOST, DEPLOY_USER, DEPLOY_KEY_PATH and DEPLOY_DIR in .env. Only those
 # four names are read from .env, and their values are never printed. .env.prod is copied, never read.
@@ -38,8 +39,8 @@ function Get-DeploySetting([string]$Name, [string]$Default = "") {
 }
 
 if (-not $Action) { $Action = "update" }  # dev.ps1 passes an empty word when there is none
-if ($Action -notin @("init", "update", "env", "status", "logs", "backup", "hash")) {
-    Get-Content $PSCommandPath | Select-Object -Skip 1 -First 8
+if ($Action -notin @("init", "update", "env", "status", "logs", "backup", "hash", "remove")) {
+    Get-Content $PSCommandPath | Select-Object -Skip 1 -First 9
     exit 1
 }
 
@@ -124,8 +125,13 @@ switch ($Action) {
         Copy-FromServer "$Dir/data/uploads" $dest
         Write-Host "Backup saved in $dest (Postgres dump, eval/results, uploads). Milvus is rebuilt by re-ingesting."
     }
+    "remove" {
+        $file = "$($Rest | Select-Object -First 1)"
+        if ($file -notmatch '^[A-Za-z0-9._-]+$') { throw "Give the file name as the register shows it, e.g. ./dev.ps1 deploy remove SOP-QA-009.pdf" }
+        Invoke-Server "remove $file"
+    }
     default {
-        Get-Content $PSCommandPath | Select-Object -Skip 1 -First 8
+        Get-Content $PSCommandPath | Select-Object -Skip 1 -First 9
         exit 1
     }
 }

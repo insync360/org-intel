@@ -48,6 +48,7 @@ class StructuredStore(Protocol):
     def file_hash_of(self, source: str) -> str | None: ...
     def replace_document(self, doc: Document, summary: str, table: str | None, rows: list[dict[str, Any]]) -> None: ...
     def set_latest(self, doc_no: str, latest_source: str) -> int: ...
+    def delete_document(self, source: str) -> None: ...
     def count(self, table: str) -> int: ...
 
 
@@ -129,7 +130,7 @@ class PostgresStore:
                 self._insert(conn, table, [meta | {c: row.get(c) for c in columns} for row in rows])
 
     def delete_document(self, source: str) -> None:
-        """Remove one file's document row and fact rows (tests clean up with this; the API has no delete yet)."""
+        """Remove one file's document row and fact rows (scripts/remove_document.py; tests clean up with this)."""
         with self._connect() as conn:
             for name in [DOCUMENTS_TABLE, *self._tables]:
                 conn.execute(sql.SQL("DELETE FROM {} WHERE source = %s").format(self._table(name)), (source,))

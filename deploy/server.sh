@@ -5,6 +5,7 @@
 #   bash deploy/server.sh update           git pull, rebuild, restart what changed, wait until healthy
 #   bash deploy/server.sh restart          restart every container (after a new .env)
 #   bash deploy/server.sh status | logs [service] | backup <stamp>
+#   bash deploy/server.sh remove <file>     take one document out of the knowledge base (scripts/remove_document.py)
 # It never prints .env; it reads only SITE_HOST from it, to print the link.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -103,8 +104,13 @@ case "${1:-}" in
     ls -lh "backups/postgres-${stamp}.sql.gz"
     ;;
 
+  remove)
+    file="${2:-}"
+    [[ "$file" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Give a file name as the register shows it, e.g. SOP-QA-009.pdf"; exit 1; }
+    $DC exec -T api python scripts/remove_document.py "$file"
+    ;;
   *)
-    sed -n '2,8p' "$0"
+    sed -n '2,9p' "$0"
     exit 1
     ;;
 esac

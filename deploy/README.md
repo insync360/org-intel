@@ -123,6 +123,7 @@ Changed a password or a login? Edit `.env.prod`, then run `./dev.ps1 deploy env`
 |---|---|
 | `./dev.ps1 deploy status` | containers and their health, memory, disk, the link |
 | `./dev.ps1 deploy logs` / `./dev.ps1 deploy logs api` | the last 200 log lines, from all containers or one |
+| `./dev.ps1 deploy remove SOP-QA-009.pdf` | takes one document out of the knowledge base (a test upload, or a file added by mistake) and makes the newest remaining revision the latest again |
 | `./dev.ps1 deploy backup` | dumps Postgres and copies it, `eval/results` and `data/uploads` into `backups/<date-time>/` on the laptop (git-ignored) |
 
 The backup leaves out Milvus on purpose: it is rebuilt from the documents. On the server, run

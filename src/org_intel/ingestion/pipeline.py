@@ -223,6 +223,17 @@ def refresh_latest(doc_nos: set[str], store: ChunkStore, structured: StructuredS
     return changed
 
 
+def remove_document(source: str, doc_no: str, store: ChunkStore, structured: StructuredStore | None = None) -> str | None:
+    """Take one file out of every store, then flag the newest revision left of its document as latest.
+    Returns the source that is now the latest revision (None if no revision of doc_no is left)."""
+    store.delete_document(source)
+    if structured:
+        structured.delete_document(source)
+    refresh_latest({doc_no}, store, structured)
+    revisions = [Revision(r["source"], doc_no, r["date"], r["version"]) for r in store.revisions(doc_no)]
+    return latest_sources(revisions).get(doc_no)
+
+
 def ingest_one(path: Path, config: ClientConfig, store: ChunkStore, embedder: Embedder,
                enrichment: Enrichment | None = None, on_stage: StageCallback | None = None) -> FileResult:
     """One file (an upload, M8): ingest it, then re-check which revision of its document is the latest."""

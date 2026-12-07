@@ -9,7 +9,7 @@ from reportlab.pdfgen import canvas
 
 from org_intel.config.client_config import ClientConfig, load_client_config
 from org_intel.ingestion.models import Chunk
-from org_intel.ingestion.pipeline import EMPTY, INGESTED, SKIPPED, find_files, ingest_folder
+from org_intel.ingestion.pipeline import EMPTY, INGESTED, SKIPPED, find_files, ingest_folder, remove_document
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,6 +42,9 @@ class FakeStore:
                 self.chunks[key] = replace(c, is_latest=want)
                 changed += 1
         return changed
+
+    def delete_document(self, source: str) -> None:
+        self.chunks = {k: c for k, c in self.chunks.items() if c.source != source}
 
     def latest_by_source(self) -> dict[str, bool]:
         return {c.source: c.is_latest for c in self.chunks.values()}
@@ -129,6 +132,16 @@ def test_new_revision_arriving_later_demotes_the_old_one(folder: Path, config: C
     (folder.parent / "held_back.pdf").rename(folder / "SOP-QA-009_Rev2.pdf")
     ingest_folder(folder, config, store, FakeEmbedder())
     assert store.latest_by_source() == {"SOP-QA-009_Rev1.pdf": False, "SOP-QA-009_Rev2.pdf": True}
+
+
+def test_removing_the_latest_revision_makes_the_older_one_latest_again(folder: Path, config: ClientConfig) -> None:
+    # The M10 mistake: a test upload read as a newer revision of a real document. Removing it restores the real one.
+    store = FakeStore()
+    ingest_folder(folder, config, store, FakeEmbedder())
+    assert remove_document("SOP-QA-009_Rev2.pdf", "SOP-QA-009", store) == "SOP-QA-009_Rev1.pdf"
+    assert store.latest_by_source() == {"SOP-QA-009_Rev1.pdf": True}
+    assert remove_document("SOP-QA-009_Rev1.pdf", "SOP-QA-009", store) is None
+    assert store.chunks == {}
 
 
 def test_pdf_without_text_is_reported_empty(tmp_path: Path, config: ClientConfig) -> None:
