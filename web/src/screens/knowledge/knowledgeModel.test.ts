@@ -11,7 +11,7 @@ describe('knowledgeModel', () => {
   it('totals strip from the real register', () => {
     expect(totalsBoxes(register.totals).map((b) => `${b.value} ${b.label}`)).toEqual([
       '30 documents in the register', '6 SOPs', '4 specifications', '55 defect rows from 11 QC reports',
-      '7 contracts with their terms',
+      '8 contracts with their terms',
     ])
   })
 

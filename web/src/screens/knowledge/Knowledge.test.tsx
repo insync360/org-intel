@@ -55,7 +55,7 @@ describe('Knowledge', () => {
     expect(screen.getByRole('button', { name: 'CTR-2025-021' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'HX-4421' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('heading', { name: 'Ostrava Precision Castings s.r.o.' })).toBeInTheDocument()
-    expect(screen.getByText('20 entities, 17 links')).toBeInTheDocument()
+    expect(screen.getByText('21 entities, 18 links')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Path' }))
     expect(screen.getByRole('img', { name: /path view/ })).toBeInTheDocument()
   })
