@@ -61,5 +61,38 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 - Done when: the full flow works end to end from the UI
   - Done 2026-12-06: checked in Chrome against the live API (search, SQL, access-level decline, unknown code). See `docs/explain/M7.md`
 
+## M8 — Backend for the showcase: memory, live trace, documents, graph, better eval
+- [ ] **Conversation memory:** `/ask` accepts `history` (last N turns, N in config). A light Nemotron call rewrites a follow-up into a standalone question before routing; the response includes `rewritten_question`. Empty history = new chat
+- [ ] **Follow-up tests:** add 6+ follow-up questions to the golden set (Q48+, each with its earlier turn) and score them
+- [ ] **Live trace:** `POST /ask/stream` (server-sent events) emitting one event per step: understood, rewritten, routed, sql_written, guarded, rows/passages found, reranked, declined or answered, each with its detail (SQL text, row count, scores)
+- [ ] **Documents:** `GET /documents` (register: doc no, title, type, rev, effective date, is_latest, access); `POST /documents` (upload) starts a background ingest job; `GET /jobs/{id}` reports the 7 stages (extract, classify, chunk, facts, summary, embed, store)
+- [ ] **Citations:** `GET /documents/{doc}/file` serves the PDF so a citation can open at its page
+- [ ] **Scorecard:** `GET /eval/latest` and `GET /eval/compare` return the numbers the Proof screen shows
+- [ ] **Graph (read-only):** `GET /graph` returns entities and links (machine → part from defects; part → component → supplier → contract from facts and specs). Built from Postgres facts for now; the Neo4j milestone keeps the same JSON shape
+- [ ] **Eval additions:** retrieval precision@5, faithfulness (LLM judge: every claim supported by a cited source), latency p50/p95 measured with the cache off
+- [ ] **Security before any shared link:** the app connects to Postgres as a non-superuser login role (new secret in `.env.example`); every endpoint needs the API key
+- Done when: a follow-up like "When does the Lakeside one end?" is answered correctly; the stream shows every step; all new endpoints have tests
+
+## M9 — Showcase web app (`web/`), built to `docs/design/`
+- [ ] React + Vite + TypeScript; styles from the tokens in `docs/design/README.md`; four routes: Ask, Knowledge, Proof, How it works
+- [ ] **Ask:** chat with memory and New chat; role switch; answer cards with numbered citations and the record table; route panel drawn from the live trace (SVG, smooth curves per design); Show the query
+- [ ] **Knowledge:** register with filters; upload with the live intake line; graph with Network view (force layout: react-force-graph or Cytoscape.js) and Path view (custom SVG), styled per design
+- [ ] **Proof:** tables and bars from `/eval/latest` and `/eval/compare`
+- [ ] **How it works:** static, per design
+- [ ] Streamlit page stays as a fallback
+- Owner: compare each screen with `docs/design/screens/*.png` and list differences
+- Done when: the full demo flow works in the browser and matches the design
+
+## M10 — Share a test link
+- [ ] `docker-compose.prod.yml`: API + built web app (served by Caddy) + databases, one command to start
+- [ ] `./dev.ps1 share`: starts a Cloudflare Quick Tunnel to the web app, limited to the owner's email addresses (`--allowed-mail`, one-time PIN), and prints the link
+- [ ] Later: the same compose file on an Oracle Cloud Always Free VM for a link that stays up
+- Owner: install `cloudflared`; test the link from a phone
+- Done when: the demo works from another device through the link, and only allowed emails get in
+
+## M11 — Answer completeness (judged on fresh questions)
+- [ ] Answers include the conditions, limits, dates and revision the question implies (Q01, Q03, Q28, Q31, Q35), and SQL answers name the contrasting rows (Q18, Q27)
+- [ ] Judge the change on new questions, not the ones used to tune it
+
 ## Later (follows the learning weeks)
 Graph + entity resolution (Neo4j) · agent router + decomposition · NeMo Retriever extractor swap · Guardrails · scale ladder · Docker deploy to Oracle Cloud free VM · monitoring
