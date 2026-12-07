@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from org_intel.config.client_config import DocTypeConfig, IngestionConfig
-from org_intel.ingestion.models import Chunk, Document
+from org_intel.ingestion.models import Chunk, Document, chunk_id
 
 TOKENS_PER_WORD = 1.3  # rough average for English technical text
 
@@ -106,10 +106,10 @@ def is_only_title(section: list[Line], doc: Document, heading: re.Pattern[str]) 
 
 
 def to_chunks(doc: Document, pieces: list[Piece]) -> list[Chunk]:
-    """Attach the document's metadata to each piece. Ids are stable: same file, same ids."""
+    """Attach the document's metadata to each piece. Ids are stable: same file (name and bytes), same ids."""
     return [
         Chunk(
-            id=f"{doc.file_hash}-{i}",
+            id=chunk_id(doc, i),
             text=piece.text,
             chunk_index=i,
             page=piece.page,

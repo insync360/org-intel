@@ -13,7 +13,7 @@ from org_intel.ingestion.chunkers import (
     estimate_tokens,
     get_chunker,
 )
-from org_intel.ingestion.models import Document, Page
+from org_intel.ingestion.models import Document, Page, chunk_id
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADING = r"^\d+\.\s+\S"
@@ -58,8 +58,10 @@ def test_every_chunk_starts_with_its_document() -> None:
 
 
 def test_chunks_carry_full_metadata_and_stable_ids() -> None:
-    chunks = ByHeadingChunker(HEADING, 800).chunk(_doc([SOP_TEXT]))
-    assert [c.id for c in chunks] == ["abc-0", "abc-1"]
+    doc = _doc([SOP_TEXT])
+    chunks = ByHeadingChunker(HEADING, 800).chunk(doc)
+    assert [c.id for c in chunks] == [chunk_id(doc, 0), chunk_id(doc, 1)]
+    assert [c.id for c in ByHeadingChunker(HEADING, 800).chunk(_doc([SOP_TEXT]))] == [c.id for c in chunks]  # stable
     assert [c.chunk_index for c in chunks] == [0, 1]
     c = chunks[1]
     assert (c.source, c.doc_no, c.doc_type, c.department) == ("SOP-QA-002.pdf", "SOP-QA-002", "sop", "quality")

@@ -144,6 +144,17 @@ def test_removing_the_latest_revision_makes_the_older_one_latest_again(folder: P
     assert store.chunks == {}
 
 
+def test_a_copy_under_another_name_never_shares_passage_ids(folder: Path, config: ClientConfig) -> None:
+    # Ids used to be "<file hash>-<n>": two files with the same bytes collided, and removing one removed the other's
+    import shutil
+    shutil.copy(folder / "SOP-QA-009_Rev1.pdf", folder / "COPY.pdf")
+    store = FakeStore()
+    ingest_folder(folder, config, store, FakeEmbedder())
+    copy_ids = {k for k, c in store.chunks.items() if c.source == "COPY.pdf"}
+    original_ids = {k for k, c in store.chunks.items() if c.source == "SOP-QA-009_Rev1.pdf"}
+    assert copy_ids and original_ids and not copy_ids & original_ids
+
+
 def test_pdf_without_text_is_reported_empty(tmp_path: Path, config: ClientConfig) -> None:
     c = canvas.Canvas(str(tmp_path / "scan.pdf"), pagesize=A4, invariant=1)
     c.showPage()

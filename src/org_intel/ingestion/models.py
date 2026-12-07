@@ -3,6 +3,7 @@
 Field names are a contract: metadata, chunkers and the Milvus store all use exactly these names.
 """
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,3 +56,10 @@ class Chunk:
     version: str
     is_latest: bool
     access_level: str
+
+
+def chunk_id(doc: Document, part: int | str) -> str:
+    """A passage's id: stable for the same file, and different for two files with the same bytes (a copy saved
+    under another name must never share ids with the original, or removing one would remove the other's passages)."""
+    file_key = hashlib.sha256(f"{doc.source}|{doc.file_hash}".encode("utf-8")).hexdigest()[:32]
+    return f"{file_key}-{part}"

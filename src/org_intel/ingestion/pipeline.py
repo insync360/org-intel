@@ -20,7 +20,7 @@ from org_intel.config.client_config import ClientConfig, StructuredConfig
 from org_intel.ingestion.chunkers import context_line, get_chunker
 from org_intel.ingestion.extractors import file_sha256, get_extractor, supported_extensions
 from org_intel.ingestion.metadata import Revision, classify, enrich, latest_sources
-from org_intel.ingestion.models import Chunk, Document
+from org_intel.ingestion.models import Chunk, Document, chunk_id
 from org_intel.ingestion.structured import Extraction
 from org_intel.stores.milvus_store import ChunkStore
 from org_intel.stores.postgres_store import StructuredStore
@@ -118,7 +118,7 @@ def find_files(folder: Path) -> list[Path]:
 
 def summary_chunk(doc: Document, summary: str) -> Chunk:
     """The document's summary as one extra chunk, so theme questions can search summaries only."""
-    return Chunk(id=f"{doc.file_hash}-summary", text=f"{context_line(doc)}\nSummary: {summary}",
+    return Chunk(id=chunk_id(doc, "summary"), text=f"{context_line(doc)}\nSummary: {summary}",
                  chunk_index=SUMMARY_CHUNK_INDEX, page=1, source=doc.source, file_hash=doc.file_hash,
                  doc_no=doc.doc_no, title=doc.title, doc_type=doc.doc_type, department=doc.department,
                  date=doc.date, version=doc.version, is_latest=doc.is_latest, access_level=doc.access_level)
