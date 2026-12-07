@@ -3,7 +3,7 @@
 Read this first when continuing on a new machine or in a new Claude Code session.
 Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 
-## Status (2026-12-06)
+## Status (2026-12-07)
 | Milestone | State |
 |---|---|
 | M0 Skeleton | Done. Verified on Docker Desktop: all three databases healthy, integration tests pass. MinIO removed (see below) |
@@ -14,7 +14,7 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M5 Evaluation | Done. `./dev.ps1 eval` → `eval/results/<date>.md`. Baseline 2026-12-06: 25/35 correct, 0 wrong, 4 false declines (visual ×2, negation, multi-hop), 5/5 correct declines |
 | M6 Structured extraction + summaries | Done. Facts → Postgres (55/55 defect rows, 8/8 contracts exact), summaries, router sql/summary/search with fallback. Router off → on (round 2): 25/42 → 32/42; numbers 5/8 → 8/8, negation 2/6 → 5/6, global_summary 4/5 → 5/5. Open: Q27 regression (partial), Q18 partial |
 | M7 Simple UI | Done. Streamlit page (`./dev.ps1 ui`, http://localhost:8501) talks to `POST /ask`: answer, sources, route, SQL + rows, access-level switch. Checked in Chrome. Owner: record demo video |
-| Next | Pick from "Later" in `docs/plan.md` (e.g. graph + entity resolution, agent router) |
+| M8 Backend for the showcase | **Part A done** (security + conversation memory; follow-ups read correctly 7/7). Next: Part B (live trace `/ask/stream`, documents, citations), then Part C (proof, graph, eval additions) |
 
 ## Decisions made so far (and why)
 - **Shortcuts:** `dev.ps1` (PowerShell), not a Makefile: the owner is on Windows.
@@ -42,10 +42,15 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
   tokens because 2048 ran out on long answers; one judge failure remains (Q22).
 - **M7 UI:** thin Streamlit client of `/ask` (no engine access, no DB passwords); `API_URL` + `API_KEY` via `UiSettings`.
   Display logic in `ui/view.py` (no Streamlit) so it is unit-tested; the page itself is tested headless with `AppTest`.
+- **M8 Postgres roles:** the app logs in as `kb_app` (NOSUPERUSER, NOBYPASSRLS; owns schema `kb`); the admin account is
+  only for Docker and `./dev.ps1 db-setup`. `Settings` doesn't load the admin password (`PostgresAdminSettings` does).
+- **M8 memory:** the API is stateless; callers send `history`. A light-model rewrite runs first, with reasoning off
+  (`memory.request_options`): with it on, Nemotron 3.5 used the whole token budget and returned nothing.
+- **M8 API:** every route except `/health` is on the `protected` router (key checked); `/docs` only with `API_DOCS=true`.
 - **Claude Code permissions:** `.claude/settings.json` blocks reading `.env` but allows `.env.example`.
 
 ## Owner to-do
-1. Set `API_KEY` in `.env` to a long random string (used by `POST /ask`).
+1. Set `API_KEY` in `.env` to a long random string (every endpoint except `/health` needs it).
 2. Ask 10 questions by hand (`docs/explain/M4.md`, "Your task").
 3. Read the M5 scorecard; check 3 "Not right" items against the PDFs (`docs/explain/M5.md`).
 4. Review M2 output (see `docs/explain/M2.md`, "Your task").
@@ -60,6 +65,7 @@ copy .env.example .env      # then fill in the NVIDIA key and passwords
 ./dev.ps1 install
 ./dev.ps1 samples           # data/ is not in git: regenerate the PDFs
 ./dev.ps1 test
-./dev.ps1 up; ./dev.ps1 ingest    # ~7 min first time (summaries + facts + embeddings)
+./dev.ps1 up; ./dev.ps1 db-setup  # db-setup: the app's own Postgres login (M8), once
+./dev.ps1 ingest                  # ~7 min first time (summaries + facts + embeddings)
 ```
 Then open Claude Code in the folder and say: "Read docs/HANDOFF.md." and name the next milestone.

@@ -34,8 +34,11 @@ class FakePipeline:
 
     def __init__(self) -> None:
         self.access_levels: list[str | None] = []
+        self.histories: list[list] = []
+        self.searched: list[str] = []
 
     def find_candidates(self, question: str, access_level: str) -> Found:
+        self.searched.append(question)
         right = {"How often": "SOP-QA-004.pdf", "HX-4421": "SPEC-HX-4421_RevB.pdf", "sample": "SOP-QA-001_Rev2.pdf"}
         source = next((s for key, s in right.items() if key in question), None)
         if source is None:
@@ -49,8 +52,14 @@ class FakePipeline:
             c.rerank_score = score
         return sorted(candidates, key=lambda c: -c.rerank_score)
 
-    def ask(self, question: str, access_level: str | None = None) -> Answer:
+    def ask(self, question: str, access_level: str | None = None, history=None) -> Answer:
         self.access_levels.append(access_level)
+        self.histories.append(list(history or []))
+        if question == "And the torque?" and history:  # M8: a follow-up the fake "rewrites"
+            cite = Citation(1, "SPEC-HX-4421_RevB.pdf", "SPEC-HX-4421", "B", 1, "Spec", "Torque 52 Nm")
+            a = Answer(question, True, "52 Nm [1]", [cite])
+            a.rewritten_question = "What is the tie-bolt torque for HX-4421?"
+            return a
         if "HX-4471" in question:
             return Answer(question, False, "Not found in the documents.", declined_reason="unknown_id")
         if "sample" in question:  # a false decline
@@ -145,3 +154,43 @@ def test_next_result_stem(tmp_path: Path) -> None:
     (tmp_path / "2026-12-06-2.json").write_text("{}")
     assert next_result_stem(tmp_path, day).name == "2026-12-06-3"
     assert next_result_stem(tmp_path, day, "router-on").name == "2026-12-06-router-on"
+
+
+# --- M8: follow-up questions ----------------------------------------------------------------------
+
+FOLLOW_UP = {"id": "Q48", "question": "And the torque?", "answer": "52 Nm.", "must_contain": ["52 Nm"],
+             "source_docs": ["SPEC-HX-4421_RevB.pdf"], "failure_type": "follow_up", "answerable": True,
+             "history": [{"question": "Tell me about HX-4421", "answer": "A plate heat exchanger."}],
+             "read_as": ["HX-4421", "torque"]}
+
+
+def test_follow_up_sends_history_and_scores_the_rewritten_question() -> None:
+    from org_intel.evaluation.runner import evaluate_question
+    pipeline, judge = FakePipeline(), FakeJudge()
+
+    row = evaluate_question(FOLLOW_UP, pipeline, judge, "confidential", k=5)
+
+    assert [(t.question, t.answer) for t in pipeline.histories[0]] == [("Tell me about HX-4421", "A plate heat exchanger.")]
+    assert row.rewritten_question == "What is the tie-bolt torque for HX-4421?"
+    assert pipeline.searched == ["What is the tie-bolt torque for HX-4421?"]  # retrieval scored on the rewrite
+    assert row.recall_at_k == 1.0 and row.outcome == "correct"
+    assert row.read_ok is True
+    assert judge.calls[0].startswith('(Earlier in the conversation: User: "Tell me about HX-4421"')
+    assert judge.calls[0].endswith("And the torque?")
+
+
+def test_memory_off_sends_no_history() -> None:
+    from org_intel.evaluation.runner import evaluate_question
+    pipeline = FakePipeline()
+    row = evaluate_question(FOLLOW_UP, pipeline, None, "confidential", k=5, memory=False)
+    assert pipeline.histories == [[]]
+    assert row.rewritten_question is None
+    assert row.read_ok is False  # "And the torque?" alone does not name HX-4421
+    assert row.history  # still recorded in the results, so the scorecard shows what was asked
+
+
+def test_read_ok() -> None:
+    from org_intel.evaluation.runner import read_ok
+    assert read_ok("When does the Lakeside Fasteners contract end?", ["lakeside"]) is True
+    assert read_ok("When does it end?", ["Lakeside"]) is False
+    assert read_ok("anything", None) is None

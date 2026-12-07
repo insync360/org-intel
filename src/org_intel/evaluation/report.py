@@ -48,7 +48,8 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
         "",
         f"{o['n']} questions ({o['answerable']} answerable, {o['unanswerable']} unanswerable).  "
         f"Access level `{meta.get('access_level')}`.  Judge: `{meta.get('judge_model') or 'off'}`.  "
-        f"Router: **{meta.get('routing', 'off')}**.  Git `{meta.get('git_commit', '?')}`.",
+        f"Router: **{meta.get('routing', 'off')}**.  Memory: **{meta.get('memory', 'on')}**.  "
+        f"Git `{meta.get('git_commit', '?')}`.",
         "",
         "## Headline",
         "",
@@ -62,6 +63,8 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
         f"| Correct declines (unanswerable said \"not found\") | {_frac(o['correct_declines'], o['unanswerable'])} |",
         f"| False declines (answerable said \"not found\") | {_frac(o['false_declines'], o['answerable'])} |",
         f"| Routes used | {routes_text(o.get('routes', {}))} |",
+        *([f"| Follow-ups read correctly (rewrite names what they refer to) | {_frac(o['read_ok'], o['follow_ups'])} |"]
+          if o.get("follow_ups") else []),
         "",
         "## Scorecard per failure type",
         "",
@@ -85,6 +88,7 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
         lines += [
             f"- **{r.id}** `{r.failure_type}` **{r.outcome}** (route `{r.route}`"
             f"{f', fallback {r.fallback}' if r.fallback else ''}): {r.question}",
+            *([f"  - read as: {r.rewritten_question}"] if r.rewritten_question else []),
             f"  - expected: {r.reference}",
             f"  - got: {answer[:300]}{'…' if len(answer) > 300 else ''}",
         ]

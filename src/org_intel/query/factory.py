@@ -8,6 +8,7 @@ from org_intel.config.settings import Settings, get_nvidia_settings, get_setting
 from org_intel.query.answerer import Answerer
 from org_intel.query.pipeline import QueryPipeline
 from org_intel.query.retriever import HybridRetriever
+from org_intel.query.rewriter import LlmRewriter
 from org_intel.query.router import Router
 from org_intel.query.sql_route import SqlRoute
 from org_intel.stores.milvus_store import MilvusChunkStore
@@ -39,5 +40,8 @@ def build_query_app(settings: Settings | None = None, routing: bool | None = Non
         facts = build_postgres_store(settings, config)
         router = Router(llm, facts.tables(), config.routing.router_max_tokens)
         sql_route = SqlRoute(llm, facts, config)
-    pipeline = QueryPipeline(retriever, clients.reranker, answerer, config, router, sql_route)
+    memory = config.memory
+    rewriter = LlmRewriter(getattr(clients, memory.model), memory.history_turns, memory.max_tokens,
+                           memory.max_answer_chars, memory.request_options)
+    pipeline = QueryPipeline(retriever, clients.reranker, answerer, config, router, sql_route, rewriter)
     return QueryApp(pipeline, store, clients, config, facts)

@@ -96,6 +96,15 @@ routing:                 # M6: at question time, pick SQL / summaries / normal s
   max_distinct_values: 30         # real values per text column shown to the SQL writer
   summary_top_k: 10               # summary chunks searched for theme questions
 
+memory:                  # M8: conversation memory. A follow-up is rewritten into a standalone question first
+  history_turns: 3                # last N turns (question + answer) the rewriter sees
+  model: llm_light                # llm | llm_light: a small, fast call
+  max_tokens: 1024
+  # Extra fields sent with the rewrite call. Nemotron 3.5 otherwise reasons until max_tokens and returns nothing
+  # (even 4096 ran out on "And in November?"); with thinking off it answers in under 1 s.
+  request_options: { chat_template_kwargs: { enable_thinking: false } }
+  max_answer_chars: 600           # each earlier answer is cut to this length in the prompt
+
 evaluation:
   golden_path: eval/golden.yaml
   results_dir: eval/results     # scorecards are committed, so the history lives in git

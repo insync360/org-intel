@@ -62,8 +62,8 @@ class PostgresHealth:
                 host=self._s.postgres_host,
                 port=self._s.postgres_port,
                 dbname=self._s.postgres_db,
-                user=self._s.postgres_user,
-                password=self._s.postgres_password.get_secret_value(),
+                user=self._s.postgres_app_user,
+                password=self._s.postgres_app_password.get_secret_value(),
                 connect_timeout=max(1, int(self._s.health_timeout_seconds)),
             ) as conn:
                 conn.execute("SELECT 1")

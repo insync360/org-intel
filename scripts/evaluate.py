@@ -3,6 +3,7 @@
     .venv\\Scripts\\python scripts\\evaluate.py                          # all golden questions, with the LLM judge
     .venv\\Scripts\\python scripts\\evaluate.py --ids Q01,Q28 --no-judge  # quick check: retrieval + key facts only
     .venv\\Scripts\\python scripts\\evaluate.py --router off             # M5 behaviour on today's data (A/B test)
+    .venv\\Scripts\\python scripts\\evaluate.py --memory off             # follow-ups asked without their history (M8)
 
 Results go to eval/results/<date>-router-<on|off>.md (+ .json). Compare two runs with scripts/compare_runs.py.
 
@@ -31,6 +32,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--access", help="access level to ask with (default: evaluation.access_level in config)")
     parser.add_argument("--router", choices=["on", "off"],
                         help="route questions to SQL / summaries (default: routing.enabled in config)")
+    parser.add_argument("--memory", choices=["on", "off"], default="on",
+                        help="send follow-ups their earlier turns (default on; off = the A/B test for memory)")
     return parser.parse_args()
 
 
@@ -78,19 +81,21 @@ def main() -> int:
         "decline_threshold": app.config.retrieval.decline_threshold,
         "questions": len(questions),
         "routing": "on" if app.pipeline.routing_on else "off",
+        "memory": args.memory,
     }
 
     print(f"Evaluating {len(questions)} questions as '{access}' (judge: {meta['judge_model'] or 'off'}, "
           f"router: {meta['routing']})\n")
     start = time.perf_counter()
     try:
-        rows = evaluate(questions, app.pipeline, judge, access, cfg.k, progress=show)
+        rows = evaluate(questions, app.pipeline, judge, access, cfg.k, progress=show, memory=args.memory == "on")
     finally:
         app.store.close()
     summary = summarise(rows)
     meta["seconds"] = round(time.perf_counter() - start, 1)
     meta["api_calls"] = {"new": app.clients.cache.misses, "cached": app.clients.cache.hits}
-    json_path, md_path = write_results(cfg.results_dir, rows, summary, meta, label=f"router-{meta['routing']}")
+    label = f"router-{meta['routing']}" + ("-memory-off" if args.memory == "off" else "")
+    json_path, md_path = write_results(cfg.results_dir, rows, summary, meta, label=label)
 
     o = summary["overall"]
     print(f"\nCorrect {o['correct']}/{o['answerable']}  partial {o['partial']}  wrong {o['wrong']}  "

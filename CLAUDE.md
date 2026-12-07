@@ -33,8 +33,11 @@ Read these before planning anything:
 All from the repo root in PowerShell (`./dev.ps1` with no argument lists them):
 - `./dev.ps1 install`: create `.venv` and install the project (`pip install -e .[dev]`)
 - `./dev.ps1 up` / `./dev.ps1 down`: start/stop Milvus, Postgres and Neo4j (docker-compose; waits until healthy)
+- `./dev.ps1 db-setup`: create the app's Postgres login role `kb_app` (not a superuser) and the reader role; run once after the first `up`, and after changing `POSTGRES_APP_PASSWORD`
 - `./dev.ps1 run`: API on http://localhost:8000 (health check: `/health`)
 - `./dev.ps1 test`: unit tests (no databases needed)
 - `./dev.ps1 test-all`: unit + `integration` tests (needs `up` first)
 - `./dev.ps1 smoke`: one call per NVIDIA model with timing and cache status (`./dev.ps1 smoke --models` also lists catalog model IDs)
 - `./dev.ps1 samples`: regenerate synthetic PDFs (`data/samples/`) and `eval/golden.yaml`
+- `./dev.ps1 ingest`, `./dev.ps1 ask "<question>"`, `./dev.ps1 ui`: load documents, ask from the terminal, demo page
+- `./dev.ps1 eval [--ids Q01,Q48] [--no-judge] [--router on|off] [--memory on|off]`: golden questions → `eval/results/`; `./dev.ps1 eval-compare <a.json> <b.json>`

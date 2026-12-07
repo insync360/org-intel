@@ -1,6 +1,7 @@
 # Shortcuts for org-intel.  Usage:  ./dev.ps1 <command>
 #   up        start the databases and wait until they are healthy
 #   down      stop the databases (data is kept in Docker volumes)
+#   db-setup  create the app's Postgres login role (not a superuser); run once after 'up'
 #   run       start the API on http://localhost:8000  (Ctrl+C to stop)
 #   test      run unit tests (no databases needed)
 #   test-all  run all tests, including ones that need the databases (run 'up' first)
@@ -9,7 +10,7 @@
 #   samples   regenerate the synthetic PDFs (data/samples) and eval/golden.yaml
 #   ingest    ingest data/samples into Milvus + Postgres (or: ./dev.ps1 ingest <folder> [--rebuild])
 #   ask       ask a question: ./dev.ps1 ask "What is the torque for HX-4421?" [--access confidential]
-#   eval      run the golden questions -> eval/results/  [--ids Q01,Q17] [--no-judge] [--router on|off]
+#   eval      run the golden questions -> eval/results/  [--ids Q01,Q17] [--no-judge] [--router on|off] [--memory on|off]
 #   eval-compare  compare two runs: ./dev.ps1 eval-compare <before.json> <after.json>
 #   ui        the demo web page on http://localhost:8501 (start the API with 'run' in another terminal)
 
@@ -26,6 +27,7 @@ switch ($Command) {
     "install"  { python -m venv .venv; & $Py -m pip install --upgrade pip; & $Py -m pip install -e ".[dev,ui]" }
     "up"       { docker compose up -d --wait }
     "down"     { docker compose down }
+    "db-setup" { & $Py scripts\setup_db.py @Rest }
     "run"      { & $Py -m uvicorn org_intel.api.app:app --reload --port 8000 }
     "test"     { & $Py -m pytest }
     "test-all" { & $Py -m pytest -m "integration or not integration" }
@@ -36,6 +38,6 @@ switch ($Command) {
     "eval"     { & $Py scripts\evaluate.py @Rest }
     "eval-compare" { & $Py scripts\compare_runs.py @Rest }
     "ui"       { & $Py -m streamlit run src\org_intel\ui\app.py --server.headless true --browser.gatherUsageStats false @Rest }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 14 }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 15 }
 }
 exit $LASTEXITCODE

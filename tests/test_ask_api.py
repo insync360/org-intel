@@ -1,4 +1,4 @@
-"""POST /ask with a fake pipeline: API key check, request validation, JSON shape."""
+"""POST /ask with a fake pipeline: API key check, request validation, JSON shape, conversation history (M8)."""
 
 from collections.abc import Iterator
 
@@ -6,10 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from org_intel.api.app import app, get_pipeline
+from org_intel.api.app import app, create_app, get_pipeline
 from org_intel.config.settings import Settings, get_settings
 from org_intel.query.pipeline import Answer, Citation
 from org_intel.query.retriever import UnknownAccessLevelError
+from org_intel.query.rewriter import Turn
 
 KEY = "test-key-123"
 
@@ -17,9 +18,11 @@ KEY = "test-key-123"
 class FakePipeline:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str | None]] = []
+        self.histories: list[list[Turn]] = []
 
-    def ask(self, question: str, access_level: str | None = None) -> Answer:
+    def ask(self, question: str, access_level: str | None = None, history: list[Turn] | None = None) -> Answer:
         self.calls.append((question, access_level))
+        self.histories.append(list(history or []))
         if access_level == "top-secret":
             raise UnknownAccessLevelError("Unknown access level 'top-secret'")
         cite = Citation(1, "SPEC-HX-4421_RevB.pdf", "SPEC-HX-4421", "B", 1, "Spec", "Torque for tie-bolts 52 Nm")
@@ -28,7 +31,7 @@ class FakePipeline:
 
 def _settings(api_key: str | None) -> Settings:
     return Settings(
-        _env_file=None, postgres_password="x", neo4j_password="x",
+        _env_file=None, postgres_app_password="x", neo4j_password="x",
         api_key=SecretStr(api_key) if api_key else None,
     )
 
@@ -81,3 +84,74 @@ def test_unknown_access_level_is_422(client: TestClient, pipeline: FakePipeline)
 
 def test_empty_question_is_422(client: TestClient, pipeline: FakePipeline) -> None:
     assert client.post("/ask", json={"question": ""}, headers={"X-API-Key": KEY}).status_code == 422
+
+
+# --- M8: conversation history ---------------------------------------------------------------------
+
+def test_history_is_passed_to_the_pipeline(client: TestClient, pipeline: FakePipeline) -> None:
+    history = [{"question": "Which supplier contracts expire in 2027?", "answer": "Lakeside Fasteners (2027-01-31) ..."}]
+    r = client.post("/ask", json={"question": "When does the Lakeside one end?", "history": history},
+                    headers={"X-API-Key": KEY})
+    assert r.status_code == 200
+    assert pipeline.histories == [[Turn("Which supplier contracts expire in 2027?", "Lakeside Fasteners (2027-01-31) ...")]]
+    assert "rewritten_question" in r.json()
+
+
+def test_no_history_is_a_new_chat(client: TestClient, pipeline: FakePipeline) -> None:
+    r = client.post("/ask", json={"question": "Torque for HX-4421?"}, headers={"X-API-Key": KEY})
+    assert pipeline.histories == [[]]
+    assert r.json()["rewritten_question"] is None
+
+
+@pytest.mark.parametrize("history", [
+    [{"question": "q?", "answer": "a"}] * 21,  # too many turns
+    [{"question": "q?", "answer": "x" * 4001}],  # answer too long
+    [{"question": "", "answer": "a"}],  # empty question
+    [{"question": "q?"}],  # answer missing
+])
+def test_bad_history_is_422(client: TestClient, pipeline: FakePipeline, history: list) -> None:
+    r = client.post("/ask", json={"question": "Torque?", "history": history}, headers={"X-API-Key": KEY})
+    assert r.status_code == 422
+    assert pipeline.calls == []
+
+
+# --- M8: every endpoint but /health needs the key -------------------------------------------------
+
+def _all_routes(routes: list) -> list:
+    """Routes of the app, including those on included routers (FastAPI keeps those one level down)."""
+    found = []
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        found += _all_routes(inner.routes) if inner is not None else [route]
+    return found
+
+
+def test_every_endpoint_except_health_needs_the_key(client: TestClient, pipeline: FakePipeline) -> None:
+    """Walks every route the app has, so an endpoint added later without the key fails this test."""
+    checked = []
+    for route in _all_routes(app.routes):
+        methods = getattr(route, "methods", None) or set()
+        if route.path == "/health" or not methods:
+            continue
+        for method in methods - {"HEAD", "OPTIONS"}:
+            path = route.path.replace("{", "").replace("}", "")  # /jobs/{id} -> /jobs/id
+            r = client.request(method, path)
+            assert r.status_code == 401, f"{method} {route.path} answered {r.status_code} without the API key"
+            checked.append(f"{method} {route.path}")
+    assert "POST /ask" in checked
+
+
+def test_health_needs_no_key(client: TestClient) -> None:
+    from org_intel.api.app import get_checks
+    app.dependency_overrides[get_checks] = lambda: []
+    try:
+        assert client.get("/health").status_code == 200
+    finally:
+        app.dependency_overrides.pop(get_checks)
+
+
+def test_swagger_pages_are_off_by_default() -> None:
+    off = TestClient(create_app(docs=False))
+    assert off.get("/docs").status_code == 404
+    assert off.get("/openapi.json").status_code == 404
+    assert TestClient(create_app(docs=True)).get("/openapi.json").status_code == 200

@@ -308,3 +308,58 @@ def test_sql_citations_fall_back_to_summary_snippet() -> None:
     outcome = SqlOutcome("x", result=QueryResult(["n"], [(3,)], False),
                          sources=[{"source": "A.pdf", "doc_no": "A", "version": "1", "title": "T", "summary": "Sum."}])
     assert _sql_citations(outcome)[0].snippet == "Sum."
+
+
+# --- M8: conversation memory ----------------------------------------------------------------------
+
+class FakeRewriter:
+    def __init__(self, standalone: str, status: str = "rewritten") -> None:
+        from org_intel.query.rewriter import Rewrite
+        self.result = Rewrite(standalone, status)
+        self.calls: list[tuple[str, list]] = []
+
+    def rewrite(self, question, history):
+        self.calls.append((question, list(history)))
+        return self.result
+
+
+def _memory_pipeline(config, rewriter, known=frozenset({"HX-4421"})):
+    llm = FakeLLM("52 Nm [1]")
+    retriever = FakeRetriever([_cand(0, "Torque for tie-bolts 52 Nm")], set(known))
+    p = QueryPipeline(retriever, FakeReranker([-1.0]), Answerer(llm, config.answer), config, rewriter=rewriter)
+    return p, retriever
+
+
+def test_follow_up_is_answered_from_the_rewritten_question(config: ClientConfig) -> None:
+    from org_intel.query.rewriter import Turn
+    rewriter = FakeRewriter("What is the tie-bolt torque for HX-4421?")
+    p, retriever = _memory_pipeline(config, rewriter)
+    history = [Turn("Tell me about HX-4421", "A plate heat exchanger.")]
+
+    a = p.ask("And its tie-bolt torque?", history=history)
+
+    assert rewriter.calls == [("And its tie-bolt torque?", history)]
+    assert retriever.calls[0][:2] == ("What is the tie-bolt torque for HX-4421?", ["HX-4421"])  # code found after rewrite
+    assert a.question == "And its tie-bolt torque?"  # what the user typed
+    assert a.rewritten_question == "What is the tie-bolt torque for HX-4421?"
+    assert a.debug["rewrite"] == "rewritten"
+    assert a.to_dict()["rewritten_question"] == "What is the tie-bolt torque for HX-4421?"
+
+
+def test_empty_history_is_a_new_chat_without_a_rewrite_call(config: ClientConfig) -> None:
+    rewriter = FakeRewriter("should not be used")
+    p, retriever = _memory_pipeline(config, rewriter)
+    for history in (None, []):
+        a = p.ask("What is the tie-bolt torque for HX-4421?", history=history)
+        assert a.rewritten_question is None and "rewrite" not in a.debug
+    assert rewriter.calls == []
+    assert retriever.calls[0][0] == "What is the tie-bolt torque for HX-4421?"
+
+
+def test_unknown_code_check_runs_on_the_rewritten_question(config: ClientConfig) -> None:
+    from org_intel.query.rewriter import Turn
+    p, retriever = _memory_pipeline(config, FakeRewriter("What is the torque for the mounting studs on HX-4471?"))
+    a = p.ask("And for HX-4471?", history=[Turn("Torque for the HX-4412 studs?", "28 Nm.")])
+    assert (a.found, a.declined_reason) == (False, UNKNOWN_ID)
+    assert a.question == "And for HX-4471?" and a.rewritten_question.endswith("HX-4471?")
+    assert retriever.calls == []

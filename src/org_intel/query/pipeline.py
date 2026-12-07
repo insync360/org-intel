@@ -17,6 +17,7 @@ from org_intel.config.client_config import ClientConfig
 from org_intel.query.answerer import Answerer
 from org_intel.query.ids import find_ids
 from org_intel.query.retriever import Candidate, Retriever, allowed_levels
+from org_intel.query.rewriter import QuestionRewriter, Turn
 from org_intel.query.router import SEARCH, SQL, SUMMARY
 from org_intel.query.sql_route import SqlOutcome
 
@@ -50,6 +51,7 @@ class Answer:
     declined_reason: str | None = None
     debug: dict[str, Any] = field(default_factory=dict)
     route: str = SEARCH  # which route produced the answer (or the decline): sql | summary | search
+    rewritten_question: str | None = None  # M8: the standalone question a follow-up became; None for a new chat
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -95,22 +97,37 @@ class SqlAnswerer(Protocol):
 
 class QueryPipeline:
     def __init__(self, retriever: Retriever, reranker: Reranker, answerer: Answerer, config: ClientConfig,
-                 router: QuestionRouter | None = None, sql_route: SqlAnswerer | None = None) -> None:
+                 router: QuestionRouter | None = None, sql_route: SqlAnswerer | None = None,
+                 rewriter: QuestionRewriter | None = None) -> None:
         self._retriever = retriever
         self._reranker = reranker
         self._answerer = answerer
         self._config = config
         self._router = router  # None, or routing.enabled false: every question goes to search (M5 behaviour)
         self._sql = sql_route
+        self._rewriter = rewriter  # None: history is ignored (no conversation memory)
 
     @property
     def routing_on(self) -> bool:
         return self._router is not None and self._config.routing.enabled
 
-    def ask(self, question: str, access_level: str | None = None) -> Answer:
+    def ask(self, question: str, access_level: str | None = None, history: list[Turn] | None = None) -> Answer:
+        """`history`: earlier turns of the conversation (M8). Empty or None = a new chat: no rewrite call."""
         level = access_level or self._config.retrieval.default_access_level
         levels = allowed_levels(level, self._config.retrieval.access_levels)  # unknown level: fail before any work
         debug: dict[str, Any] = {"access_level": level}
+        typed = question
+        rewritten = None
+        if history and self._rewriter is not None:
+            rewrite = self._rewriter.rewrite(question, history)
+            rewritten = question = rewrite.question
+            debug["rewrite"] = rewrite.status
+        answer = self._ask(question, levels, level, debug)
+        answer.question, answer.rewritten_question = typed, rewritten
+        return answer
+
+    def _ask(self, question: str, levels: list[str], level: str, debug: dict[str, Any]) -> Answer:
+        """Today's steps (M4-M6) on a question that stands on its own."""
 
         codes = find_ids(question, self._config.retrieval.id_patterns)
         unknown = self._retriever.unknown_ids(codes)

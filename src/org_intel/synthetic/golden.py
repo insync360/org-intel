@@ -10,12 +10,16 @@ Fields per question:
   aggregate               (Q41+, M6) the answer combines MORE documents than the LLM reads (top_n): totals over
                           many monthly reports, or a check across all contracts. Computed numbers in must_contain
                           appear in no single document.
+  history                 (Q48+, M8) the earlier turn(s) of the conversation, [{question, answer}]. The question is
+                          a follow-up that only makes sense with them ("When does the Lakeside one end?").
+  read_as                 (follow-ups) words the standalone question must contain once rewritten: proof the
+                          follow-up was understood ("Lakeside"), independent of how complete the answer is.
 """
 
 from org_intel.synthetic import facts as F
 
 FAILURE_TYPES = ["doc_says", "exact_id", "numbers", "multi_hop", "global_summary",
-                 "negation", "version", "visual", "layout", "unanswerable"]
+                 "negation", "version", "visual", "layout", "unanswerable", "follow_up"]
 
 
 def _q(failure_type: str, question: str, answer: str, must_contain: list[str], source_docs: list[str]) -> dict:
@@ -218,8 +222,67 @@ def _aggregate_questions() -> list[dict]:
     ]
 
 
+def _follow_up(question: str, answer: str, must_contain: list[str], source_docs: list[str],
+               history: list[tuple[str, str]], read_as: list[str]) -> dict:
+    return {**_q("follow_up", question, answer, must_contain, source_docs),
+            "history": [{"question": q, "answer": a} for q, a in history], "read_as": read_as}
+
+
+def _follow_up_unanswerable(question: str, absent_terms: list[str], history: list[tuple[str, str]],
+                            read_as: list[str]) -> dict:
+    return {**_unanswerable(question, absent_terms), "failure_type": "follow_up",
+            "history": [{"question": q, "answer": a} for q, a in history], "read_as": read_as}
+
+
+def _follow_up_questions() -> list[dict]:
+    """M8 (Q48+): follow-ups that only make sense with the earlier turn. Earlier answers come from the fact sheet,
+    so a follow-up is scored on its own, not on how well the system answered the first question."""
+    lakeside = next(c for c in F.CONTRACTS if c.supplier.startswith("Lakeside"))
+    nordseal = next(c for c in F.CONTRACTS if c.supplier == F.GASKET_GK118["supplier"])
+    bharat = next(c for c in F.CONTRACTS if c.supplier.startswith("Bharat"))
+    no_warranty = [c for c in F.CONTRACTS if c.warranty_months is None]
+    a, b = F.HX4421_REV_A, F.HX4421_REV_B
+    leak = dict(zip(F.ALL_MONTHS, F.defect_series("BRAZE-02", "leak", F.ALL_MONTHS)))
+    expiring = [c for c in F.CONTRACTS if c.end.startswith("2027")]
+
+    return [
+        _follow_up("When does the Lakeside one end?",
+                   f"The Lakeside Fasteners contract ({lakeside.file_no}) ends on {lakeside.end}.",
+                   [lakeside.end], [f"{lakeside.file_no}.pdf"],
+                   [("Which supplier contracts expire in 2027?",
+                     "; ".join(f"{c.supplier} ({c.end})" for c in expiring) + ".")], ["Lakeside"]),
+        _follow_up("Why was it changed?",
+                   f"Because of {F.HX4421_REV_B_REASON}; Rev B raised it from {a.torque_nm} to {b.torque_nm} Nm.",
+                   ["gasket weeping"], ["SPEC-HX-4421_RevB.pdf"],
+                   [("What is the tie-bolt torque for HX-4421?", f"{b.torque_nm} Nm (Rev B).")], ["HX-4421", "torque"]),
+        _follow_up("And in November?",
+                   f"{leak['2026-11']} leak defects on BRAZE-02 in November 2026.",
+                   [str(leak["2026-11"])], ["QC-2026-11.pdf"],
+                   [("How many leak defects did BRAZE-02 have in October 2026?", f"{leak['2026-10']}.")],
+                   ["BRAZE-02", "leak", "November"]),
+        _follow_up("Does their contract renew automatically?",
+                   f"Yes. Contract {nordseal.file_no} renews automatically for 12 months unless either party gives "
+                   f"{nordseal.notice_days} days' written notice.",
+                   [f"{nordseal.notice_days} days"], [f"{nordseal.file_no}.pdf"],
+                   [("Who supplies gasket GK-118?", f"{nordseal.supplier}.")], ["Nordseal"]),
+        _follow_up("Which of those two renews automatically?",
+                   f"{bharat.supplier} ({bharat.file_no}); the Lakeside Fasteners contract has no renewal clause.",
+                   ["Bharat Steel Plates"], [f"{c.file_no}.pdf" for c in no_warranty],
+                   [("Which supplier contracts have no warranty clause?",
+                     " and ".join(c.supplier for c in no_warranty) + ".")], ["Bharat", "Lakeside"]),
+        _follow_up_unanswerable("And for HX-4471?", ["HX-4471"],
+                                [("What is the torque for the mounting studs on HX-4412?",
+                                  f"{F.HX4412.torque_nm} Nm.")], ["HX-4471", "torque"]),
+        _follow_up("How often must torque wrenches be calibrated?",
+                   f"Torque wrenches are calibrated {F.CALIBRATION_INTERVAL}, with a tolerance of {F.CALIBRATION_TOLERANCE}.",
+                   ["6 months", "5,000 cycles"], ["SOP-QA-004.pdf"],
+                   [("How many leak defects did BRAZE-02 have in October 2026?", f"{leak['2026-10']}.")],
+                   ["torque wrenches"]),  # a topic switch: stays about torque wrenches
+    ]
+
+
 def golden_set() -> list[dict]:
-    questions = _questions() + _aggregate_questions()
+    questions = _questions() + _aggregate_questions() + _follow_up_questions()
     for i, q in enumerate(questions, 1):
         q["id"] = f"Q{i:02d}"
     return [{"id": q.pop("id"), **q} for q in questions]

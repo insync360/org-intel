@@ -80,7 +80,7 @@ def test_committed_golden_matches_generator(generated) -> None:
 
 def test_golden_shape(generated) -> None:
     _, _, questions = generated
-    assert 45 <= len(questions) <= 50
+    assert 45 <= len(questions) <= 60  # M8: 47 + 7 follow-ups
     assert len({q["id"] for q in questions}) == len(questions)
     assert {q["failure_type"] for q in questions} == set(FAILURE_TYPES)
     share = sum(not q["answerable"] for q in questions) / len(questions)
@@ -142,3 +142,17 @@ def test_aggregate_questions_need_more_documents_than_top_n(generated) -> None:
     assert aggregate and all(int(q["id"][1:]) > 40 for q in aggregate)
     for q in aggregate:
         assert len(q["source_docs"]) > top_n, f"{q['id']}: only {len(q['source_docs'])} source docs"
+
+
+def test_follow_ups_carry_their_earlier_turn(generated) -> None:
+    """M8: Q48+ only make sense with their history; every earlier question is itself a full question."""
+    _, _, questions = generated
+    follow_ups = [q for q in questions if q["failure_type"] == "follow_up"]
+    assert len(follow_ups) >= 6
+    assert all(int(q["id"][1:]) >= 48 for q in follow_ups)
+    assert any(not q["answerable"] for q in follow_ups)  # one must still decline after the rewrite
+    for q in follow_ups:
+        assert q["history"] and q["read_as"], q["id"]
+        for turn in q["history"]:
+            assert turn["question"].endswith("?") and turn["answer"], q["id"]
+    assert all("history" not in q for q in questions if q["failure_type"] != "follow_up")

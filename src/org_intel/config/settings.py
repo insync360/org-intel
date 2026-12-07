@@ -25,12 +25,13 @@ class Settings(BaseSettings):
     milvus_uri: str = "http://localhost:19530"
     milvus_collection: str = "org_chunks"  # where ingestion stores chunks
 
-    # Postgres (tables, extracted fields)
+    # Postgres (tables, extracted fields). M8: the app logs in as a non-superuser role, never the admin account.
+    # The admin account (POSTGRES_USER/POSTGRES_PASSWORD) is only for Docker and ./dev.ps1 db-setup.
     postgres_host: str = "localhost"
     postgres_port: int = 5432
     postgres_db: str = "orgintel"
-    postgres_user: str = "orgintel"
-    postgres_password: SecretStr  # required: no default
+    postgres_app_user: str = "kb_app"
+    postgres_app_password: SecretStr  # required: no default. Created in Postgres by ./dev.ps1 db-setup
     postgres_schema: str = "kb"  # where ingestion stores structured facts (M6)
     postgres_reader_role: str = "kb_reader"  # no-login role that generated SQL runs as (row-level security)
 
@@ -45,11 +46,26 @@ class Settings(BaseSettings):
     # How long a health check waits before calling a database "down"
     health_timeout_seconds: float = 3.0
 
+    # Swagger pages (/docs, /openapi.json). Off by default: every endpoint but /health needs the API key.
+    api_docs: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
     """Load settings once and reuse them."""
     return Settings()
+
+
+class PostgresAdminSettings(BaseSettings):
+    """The Postgres admin (superuser) account. Used ONLY by scripts/setup_db.py to create the app's roles."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+    postgres_db: str = "orgintel"
+    postgres_user: str = "orgintel"
+    postgres_password: SecretStr  # required
 
 
 class NvidiaSettings(BaseSettings):

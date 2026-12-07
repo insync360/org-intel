@@ -4,7 +4,7 @@ Tables come from config (`doc_types.<type>.structured`), so a new client gets ne
 Every row carries the same metadata as the Milvus chunks (source, doc_no, ..., is_latest, access_level).
 
 Two ways in:
-- Ingestion writes as the normal app user (the table owner).
+- Ingestion writes as the app's login role (`kb_app`, M8: not a superuser; it owns the schema and tables).
 - Questions run generated SQL through `run_readonly()`: a read-only transaction, switched to the role
   `kb_reader`, with a time limit. Row-level security (RLS) on every table hides rows above the caller's
   access level and old revisions. The rule lives in the database, so the SQL the LLM writes can't skip it.
@@ -37,6 +37,10 @@ class QueryResult:
 
 class SchemaMismatchError(RuntimeError):
     """A table exists with other columns than the config says (config changed): run ingest --rebuild."""
+
+
+class SetupNeededError(RuntimeError):
+    """The database roles are missing (the app can't create roles itself): run ./dev.ps1 db-setup."""
 
 
 class StructuredStore(Protocol):
@@ -97,10 +101,12 @@ class PostgresStore:
                                       "run ./dev.ps1 ingest --rebuild")
 
     def _create_reader(self, conn: psycopg.Connection) -> None:
-        exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (self._reader,)).fetchone()
-        if not exists:
-            conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(self._id(self._reader)))
-        conn.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(self._id(self._reader)))
+        """The reader role is created by db-setup (as admin); here we only check the app may switch to it."""
+        row = conn.execute("SELECT pg_has_role(current_user, oid, 'MEMBER') FROM pg_roles WHERE rolname = %s",
+                           (self._reader,)).fetchone()
+        if not row or not row[0]:
+            raise SetupNeededError(f"role {self._reader} is missing or the app role is not a member of it: "
+                                   "run ./dev.ps1 db-setup")
         conn.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(self._id(self._schema), self._id(self._reader)))
 
     # ---------- ingestion (as the table owner) ----------
@@ -215,4 +221,4 @@ def postgres_conninfo(settings: Settings) -> str:
     """Connection string from Settings (only used to connect; never printed or logged)."""
     return make_conninfo(
         host=settings.postgres_host, port=settings.postgres_port, dbname=settings.postgres_db,
-        user=settings.postgres_user, password=settings.postgres_password.get_secret_value())
+        user=settings.postgres_app_user, password=settings.postgres_app_password.get_secret_value())

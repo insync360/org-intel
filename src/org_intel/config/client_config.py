@@ -5,7 +5,7 @@ Unknown keys are rejected, so a typo in the YAML fails at startup with a clear m
 
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -116,6 +116,16 @@ class RoutingConfig(_Strict):
     summary_top_k: int = Field(gt=0)
 
 
+class MemoryConfig(_Strict):
+    """Conversation memory (M8): a follow-up is rewritten into a standalone question before routing."""
+
+    history_turns: int = Field(gt=0)  # last N turns the rewriter sees
+    model: ModelName
+    max_tokens: int = Field(gt=0)  # includes hidden reasoning tokens
+    max_answer_chars: int = Field(gt=0)  # each earlier answer is cut to this length in the prompt
+    request_options: dict[str, Any] = {}  # extra fields for the model call, e.g. turn hidden reasoning off
+
+
 class EvaluationConfig(_Strict):
     golden_path: Path
     results_dir: Path
@@ -150,6 +160,7 @@ class ClientConfig(_Strict):
     answer: AnswerConfig
     enrichment: EnrichmentConfig
     routing: RoutingConfig
+    memory: MemoryConfig
     evaluation: EvaluationConfig
     ui: UiConfig
 

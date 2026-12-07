@@ -62,16 +62,17 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
   - Done 2026-12-06: checked in Chrome against the live API (search, SQL, access-level decline, unknown code). See `docs/explain/M7.md`
 
 ## M8 — Backend for the showcase: memory, live trace, documents, graph, better eval
-- [ ] **Conversation memory:** `/ask` accepts `history` (last N turns, N in config). A light Nemotron call rewrites a follow-up into a standalone question before routing; the response includes `rewritten_question`. Empty history = new chat
-- [ ] **Follow-up tests:** add 6+ follow-up questions to the golden set (Q48+, each with its earlier turn) and score them
+- [x] **Conversation memory:** `/ask` accepts `history` (last N turns, N in config). A light Nemotron call rewrites a follow-up into a standalone question before routing; the response includes `rewritten_question`. Empty history = new chat
+- [x] **Follow-up tests:** add 6+ follow-up questions to the golden set (Q48+, each with its earlier turn) and score them
 - [ ] **Live trace:** `POST /ask/stream` (server-sent events) emitting one event per step: understood, rewritten, routed, sql_written, guarded, rows/passages found, reranked, declined or answered, each with its detail (SQL text, row count, scores)
 - [ ] **Documents:** `GET /documents` (register: doc no, title, type, rev, effective date, is_latest, access); `POST /documents` (upload) starts a background ingest job; `GET /jobs/{id}` reports the 7 stages (extract, classify, chunk, facts, summary, embed, store)
 - [ ] **Citations:** `GET /documents/{doc}/file` serves the PDF so a citation can open at its page
 - [ ] **Scorecard:** `GET /eval/latest` and `GET /eval/compare` return the numbers the Proof screen shows
 - [ ] **Graph (read-only):** `GET /graph` returns entities and links (machine → part from defects; part → component → supplier → contract from facts and specs). Built from Postgres facts for now; the Neo4j milestone keeps the same JSON shape
 - [ ] **Eval additions:** retrieval precision@5, faithfulness (LLM judge: every claim supported by a cited source), latency p50/p95 measured with the cache off
-- [ ] **Security before any shared link:** the app connects to Postgres as a non-superuser login role (new secret in `.env.example`); every endpoint needs the API key
+- [x] **Security before any shared link:** the app connects to Postgres as a non-superuser login role (new secret in `.env.example`); every endpoint needs the API key
 - Done when: a follow-up like "When does the Lakeside one end?" is answered correctly; the stream shows every step; all new endpoints have tests
+  - Part A done 2026-12-07: app logs in as `kb_app` (not a superuser), key on every endpoint, memory via a rewrite step. Follow-ups read correctly 7/7 with memory vs 2/7 without; Lakeside answered 2027-01-31. See `docs/explain/M8.md`
 
 ## M9 — Showcase web app (`web/`), built to `docs/design/`
 - [ ] React + Vite + TypeScript; styles from the tokens in `docs/design/README.md`; four routes: Ask, Knowledge, Proof, How it works

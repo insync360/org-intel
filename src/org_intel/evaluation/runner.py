@@ -10,6 +10,7 @@ from org_intel.evaluation.judge import CORRECT, ERROR, PARTIAL, WRONG, Verdict
 from org_intel.evaluation.metrics import citation_hit, mean, must_contain_score, recall_at_k, reciprocal_rank
 from org_intel.query.pipeline import Answer, Found
 from org_intel.query.retriever import Candidate
+from org_intel.query.rewriter import Turn
 
 
 class EvalPipeline(Protocol):
@@ -19,7 +20,7 @@ class EvalPipeline(Protocol):
 
     def rerank_all(self, question: str, candidates: list[Candidate]) -> list[Candidate]: ...
 
-    def ask(self, question: str, access_level: str | None = None) -> Answer: ...
+    def ask(self, question: str, access_level: str | None = None, history: list[Turn] | None = None) -> Answer: ...
 
 
 class Judge(Protocol):
@@ -50,6 +51,9 @@ class Row:
     reason: str = ""
     route: str = "search"  # route that produced the answer or decline (M6): sql | summary | search
     fallback: str = ""  # e.g. "sql:no_rows" when the chosen route handed over to search
+    history: list[dict[str, str]] = field(default_factory=list)  # M8: earlier turns sent with a follow-up
+    rewritten_question: str | None = None  # M8: the standalone question the follow-up became
+    read_ok: bool | None = None  # M8: the question searched with names what the follow-up refers to (golden read_as)
     seconds: float = 0.0
 
     @property
@@ -63,9 +67,11 @@ class Row:
 
 
 def score_retrieval(row: Row, pipeline: EvalPipeline, access_level: str, k: int) -> None:
-    found = pipeline.find_candidates(row.question, access_level)
+    """Scored on the question the system actually searched with: a follow-up's rewritten question (M8)."""
+    question = row.rewritten_question or row.question
+    found = pipeline.find_candidates(question, access_level)
     hybrid = [c.source for c in found.candidates]
-    reranked = pipeline.rerank_all(row.question, list(found.candidates))
+    reranked = pipeline.rerank_all(question, list(found.candidates))
     ranked = [c.source for c in reranked]
     row.top_rerank_score = reranked[0].rerank_score if reranked else None
     if row.answerable:
@@ -87,22 +93,44 @@ def score_answer(row: Row, answer: Answer, facts: list[str], judge: Judge | None
     if answer.found:
         row.citation_hit = citation_hit(row.cited_sources, row.expected_sources)
         if judge is not None:
-            verdict = judge.judge(row.question, row.reference, answer.answer)
+            verdict = judge.judge(judge_question(row), row.reference, answer.answer)
             row.verdict, row.reason = verdict.verdict, verdict.reason
     else:
         row.reason = f"declined ({answer.declined_reason})"
 
 
+def read_ok(searched: str, read_as: list[str] | None) -> bool | None:
+    """Did the question the system worked with contain every word the follow-up refers to? None: not a follow-up."""
+    if not read_as:
+        return None
+    return all(term.lower() in searched.lower() for term in read_as)
+
+
+def judge_question(row: Row) -> str:
+    """The question as the judge sees it: a follow-up comes with its earlier turns, so "the Lakeside one" has
+    a meaning (judged on what the user asked, not on the system's own rewrite)."""
+    if not row.history:
+        return row.question
+    earlier = " ".join(f'User: "{t["question"]}" Assistant: "{t["answer"]}"' for t in row.history)
+    return f"(Earlier in the conversation: {earlier}) {row.question}"
+
+
 def evaluate_question(
-    q: dict[str, Any], pipeline: EvalPipeline, judge: Judge | None, access_level: str, k: int
+    q: dict[str, Any], pipeline: EvalPipeline, judge: Judge | None, access_level: str, k: int, memory: bool = True
 ) -> Row:
+    """`memory` False: follow-ups are asked without their history (the A/B test for conversation memory)."""
     start = time.perf_counter()
     row = Row(
         id=q["id"], question=q["question"], failure_type=q["failure_type"], answerable=q["answerable"],
         expected_sources=list(q.get("source_docs") or []), reference=q["answer"],
+        history=list(q.get("history") or []),
     )
+    history = [Turn(t["question"], t["answer"]) for t in row.history] if memory else []
+    answer = pipeline.ask(row.question, access_level, history)
+    row.rewritten_question = answer.rewritten_question
+    row.read_ok = read_ok(row.rewritten_question or row.question, q.get("read_as"))
     score_retrieval(row, pipeline, access_level, k)
-    score_answer(row, pipeline.ask(row.question, access_level), list(q.get("must_contain") or []), judge)
+    score_answer(row, answer, list(q.get("must_contain") or []), judge)
     row.seconds = round(time.perf_counter() - start, 2)
     return row
 
@@ -114,10 +142,11 @@ def evaluate(
     access_level: str,
     k: int,
     progress: Callable[[Row], None] | None = None,
+    memory: bool = True,
 ) -> list[Row]:
     rows = []
     for q in questions:
-        row = evaluate_question(q, pipeline, judge, access_level, k)
+        row = evaluate_question(q, pipeline, judge, access_level, k, memory)
         rows.append(row)
         if progress:
             progress(row)
@@ -152,6 +181,8 @@ def summarise_group(rows: list[Row]) -> dict[str, Any]:
         "unanswerable": len(unanswerable),
         "correct_declines": sum(1 for r in unanswerable if not r.found),
         "routes": dict(sorted(Counter(r.route for r in rows).items())),
+        "follow_ups": sum(1 for r in rows if r.read_ok is not None),
+        "read_ok": sum(1 for r in rows if r.read_ok),
     }
 
 
