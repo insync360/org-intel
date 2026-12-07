@@ -29,3 +29,6 @@ data/samples/*
 .DS_Store
 .vscode/
 .idea/
+
+# M10: laptop copies of server backups
+backups/

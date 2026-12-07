@@ -41,4 +41,5 @@ All from the repo root in PowerShell (`./dev.ps1` with no argument lists them):
 - `./dev.ps1 samples`: regenerate synthetic PDFs (`data/samples/`) and `eval/golden.yaml`
 - `./dev.ps1 ingest`, `./dev.ps1 ask "<question>"`, `./dev.ps1 ui`: load documents, ask from the terminal, demo page
 - `./dev.ps1 web-install` once, then `./dev.ps1 web`: the showcase web app on http://127.0.0.1:5173 (needs `run`); `./dev.ps1 web-test`, `./dev.ps1 web-build`
+- `./dev.ps1 deploy [init|env|status|logs|backup|hash]`: the AWS server (M10; no word = update: git pull, rebuild, wait for health). Server address and key path from `DEPLOY_*` in `.env`; the server's settings are `.env.prod` (never read it). Guide: `deploy/README.md`. Production stack: `docker-compose.prod.yml` (only Caddy publishes ports)
 - `./dev.ps1 eval [--ids Q01,Q48] [--no-judge] [--router on|off] [--memory on|off] [--no-cache]`: golden questions → `eval/results/` (`--no-cache`: real model calls, for latency p50/p95); `./dev.ps1 eval-compare <a.json> <b.json>`

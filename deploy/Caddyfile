@@ -1,0 +1,43 @@
+# Caddy in front of everything (M10). Every value comes from the server's .env via docker-compose.prod.yml.
+#   SITE_HOST   a hostname: HTTPS certificate from Let's Encrypt (localhost: Caddy's own local certificate)
+#   LOGIN_*     who may log in (bcrypt hashes, made with ./dev.ps1 deploy hash)
+#   API_KEY     added to /api calls here, on the server; the browser never sees it
+
+{$SITE_HOST} {
+	encode zstd gzip
+
+	# One login for the whole site: pages, /api, PDFs and /classic
+	basic_auth {
+		{$LOGIN_OWNER_USER} {$LOGIN_OWNER_HASH}
+		{$LOGIN_TESTER_USER} {$LOGIN_TESTER_HASH}
+	}
+
+	# /api/ask -> api:8000/ask, with the key added (it replaces any X-API-Key the browser sends)
+	handle_path /api/* {
+		reverse_proxy api:8000 {
+			header_up X-API-Key {$API_KEY}
+			header_up -Authorization
+		}
+	}
+
+	# The Streamlit page (M7) until the Ask screen exists; it sends the key itself, server side
+	handle /classic* {
+		reverse_proxy streamlit:8501 {
+			header_up -Authorization
+		}
+	}
+
+	# The web app: unknown paths get index.html, so /proof and /how work on reload
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+}

@@ -17,6 +17,7 @@
 #   web       the showcase web app on http://127.0.0.1:5173 (start the API with 'run' in another terminal)
 #   web-test  the web app's tests (no API needed)
 #   web-build type-check and build the web app into web/dist
+#   deploy    the AWS server (M10): deploy [init|env|status|logs|backup|hash]; no word = update. See deploy/README.md
 
 param(
     [Parameter(Position = 0)][string]$Command = "help",
@@ -46,6 +47,7 @@ switch ($Command) {
     "web"      { Push-Location web; npm run dev; Pop-Location }
     "web-test" { Push-Location web; npm test; Pop-Location }
     "web-build" { Push-Location web; npm run build; Pop-Location }
-    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 19 }
+    "deploy"   { & (Join-Path $PSScriptRoot "deploy\deploy.ps1") @Rest }
+    default    { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 20 }
 }
 exit $LASTEXITCODE

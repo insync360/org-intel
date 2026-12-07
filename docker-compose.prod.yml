@@ -1,0 +1,155 @@
+# The whole org-intel stack on one server (M10). Start with: ./dev.ps1 deploy  (or, on the server:
+#   docker compose -f docker-compose.prod.yml -p org-intel-prod up -d --build)
+#
+# Only Caddy publishes ports (80, 443). The API, Streamlit and the databases are reachable only inside
+# Docker's private network. Every password and key comes from .env next to this file; nothing secret lives here.
+# Memory limits add up to about 9.5 GB, which fits a 16 GB server (t4g.xlarge) with room for the OS.
+
+x-app: &app
+  image: org-intel-api:latest           # built by the api service below; streamlit reuses it
+  env_file: .env
+  environment: &app-env
+    # Addresses inside Docker; they replace the laptop values (localhost) from .env
+    MILVUS_URI: http://milvus:19530
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    NEO4J_URI: bolt://neo4j:7687
+    API_DOCS: "false"
+  volumes:
+    - ./data:/app/data                  # samples, the NVIDIA cache and uploaded files: survive restarts
+    - ./eval/results:/app/eval/results  # scorecards for the Proof screen
+  restart: unless-stopped
+
+services:
+  caddy:
+    build: { context: ., dockerfile: deploy/web.Dockerfile }
+    image: org-intel-web:latest
+    environment:
+      SITE_HOST: ${SITE_HOST:?Set SITE_HOST in .env}
+      API_KEY: ${API_KEY:?Set API_KEY in .env}
+      LOGIN_OWNER_USER: ${LOGIN_OWNER_USER:?Set LOGIN_OWNER_USER in .env}
+      LOGIN_OWNER_HASH: ${LOGIN_OWNER_HASH:?Set LOGIN_OWNER_HASH in .env (./dev.ps1 deploy hash)}
+      LOGIN_TESTER_USER: ${LOGIN_TESTER_USER:?Set LOGIN_TESTER_USER in .env}
+      LOGIN_TESTER_HASH: ${LOGIN_TESTER_HASH:?Set LOGIN_TESTER_HASH in .env (./dev.ps1 deploy hash)}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"     # HTTP/3
+    volumes:
+      - caddy_data:/data      # the HTTPS certificate: kept, so a restart doesn't ask Let's Encrypt again
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    mem_limit: 256m
+
+  api:
+    <<: *app
+    build: { context: ., dockerfile: Dockerfile }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      start_period: 20s
+      retries: 5
+    depends_on:
+      milvus: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      neo4j: { condition: service_healthy }
+    mem_limit: 1536m
+
+  streamlit:
+    <<: *app
+    pull_policy: never        # the image is built locally by the api service
+    environment:
+      <<: *app-env
+      API_URL: http://api:8000
+    command: ["streamlit", "run", "src/org_intel/ui/app.py", "--server.headless", "true",
+              "--server.port", "8501", "--server.baseUrlPath", "classic", "--browser.gatherUsageStats", "false"]
+    volumes: []
+    working_dir: /app
+    depends_on:
+      api: { condition: service_healthy }
+    mem_limit: 512m
+
+  # --- the databases: same images and health checks as docker-compose.yml, but no ports ---
+  milvus-etcd:
+    image: quay.io/coreos/etcd:${ETCD_VERSION:-v3.5.18}
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    volumes:
+      - etcd_data:/etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: 512m
+
+  milvus:
+    image: milvusdb/milvus:${MILVUS_VERSION:-v2.5.10}
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: milvus-etcd:2379
+      COMMON_STORAGETYPE: local
+    volumes:
+      - milvus_data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      timeout: 10s
+      start_period: 60s
+      retries: 5
+    depends_on:
+      milvus-etcd: { condition: service_healthy }
+    restart: unless-stopped
+    mem_limit: 4g
+
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-16}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-orgintel}
+      POSTGRES_USER: ${POSTGRES_USER:-orgintel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: 1g
+
+  neo4j:
+    image: neo4j:${NEO4J_VERSION:-5-community}
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env (min 8 characters)}
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    restart: unless-stopped
+    mem_limit: 1536m
+
+volumes:
+  etcd_data:
+  milvus_data:
+  postgres_data:
+  neo4j_data:
+  caddy_data:
+  caddy_config:

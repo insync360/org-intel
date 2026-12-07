@@ -1,0 +1,15 @@
+# Never send secrets, data or build leftovers to a Docker build (M10)
+.env
+.env.*
+.git
+.venv
+.pytest_cache
+**/__pycache__
+**/*.pyc
+data
+backups
+eval/results
+web/node_modules
+web/dist
+.claude
+docs

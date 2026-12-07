@@ -88,11 +88,11 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 
 ## M10 — Deploy to AWS: a test link others can use
 Target: one EC2 instance running the same docker-compose stack (API + web app + Milvus + Postgres + Neo4j), HTTPS, login required. Models stay on build.nvidia.com.
-- [ ] `docker-compose.prod.yml`: API, built web app served by Caddy (automatic HTTPS), databases with persistent volumes, restart policies, no database ports exposed to the internet
-- [ ] Images must run on ARM (Graviton). If one doesn't, say so and fall back to an x86 instance type
-- [ ] Login in front of everything (app login with users from `.env`, or Caddy basic auth as a first step); every API call needs it
-- [ ] `deploy/README.md`: step-by-step owner guide (launch instance, security group, Elastic IP, DNS, first deploy, update, stop/start to save money, backups)
-- [ ] `scripts/deploy.sh`: from the laptop, over SSH: pull the latest `main` on the server, build, `docker compose up -d`, run the health check, print the URL
+- [x] `docker-compose.prod.yml`: API, built web app served by Caddy (automatic HTTPS), databases with persistent volumes, restart policies, no database ports exposed to the internet
+- [x] Images must run on ARM (Graviton). If one doesn't, say so and fall back to an x86 instance type
+- [x] Login in front of everything (app login with users from `.env`, or Caddy basic auth as a first step); every API call needs it
+- [x] `deploy/README.md`: step-by-step owner guide (launch instance, security group, Elastic IP, DNS, first deploy, update, stop/start to save money, backups)
+- [x] `./dev.ps1 deploy` (was `scripts/deploy.sh`; PowerShell + `deploy/server.sh`): from the laptop, over SSH: pull the latest `main` on the server, build, `docker compose up -d`, run the health check, print the URL
 - [ ] On first deploy: load the sample documents and run `./dev.ps1 eval` on the server so the Proof screen has data
 - [ ] Optional later: GitHub Actions deploys on every push to `main`
 - Owner: AWS console steps from `deploy/README.md` (instance, Elastic IP, security group 22 from your IP only, 80/443 open; a domain or subdomain pointing at the Elastic IP); put the production `.env` on the server, never in git; set an AWS budget alert
