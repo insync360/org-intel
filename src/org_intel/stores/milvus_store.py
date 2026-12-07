@@ -135,8 +135,8 @@ class MilvusChunkStore:
         """The document number a stored file was read as (None if the file isn't stored)."""
         if not self.exists():
             return None
-        rows = self._client.query(self.collection, filter=f"source == {_quote(source)} and chunk_index == 0",
-                                  output_fields=["doc_no"], **_STRONG)
+        rows = self._client.query(self.collection, filter=f"source == {_quote(source)}",  # any passage will do
+                                  output_fields=["doc_no"], limit=1, **_STRONG)
         return rows[0]["doc_no"] if rows else None
 
     def delete_document(self, source: str) -> None:
