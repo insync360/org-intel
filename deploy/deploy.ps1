@@ -37,6 +37,7 @@ function Get-DeploySetting([string]$Name, [string]$Default = "") {
     return $value
 }
 
+if (-not $Action) { $Action = "update" }  # dev.ps1 passes an empty word when there is none
 if ($Action -notin @("init", "update", "env", "status", "logs", "backup", "hash")) {
     Get-Content $PSCommandPath | Select-Object -Skip 1 -First 8
     exit 1
