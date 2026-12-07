@@ -14,7 +14,9 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M5 Evaluation | Done. `./dev.ps1 eval` → `eval/results/<date>.md`. Baseline 2026-12-06: 25/35 correct, 0 wrong, 4 false declines (visual ×2, negation, multi-hop), 5/5 correct declines |
 | M6 Structured extraction + summaries | Done. Facts → Postgres (55/55 defect rows, 8/8 contracts exact), summaries, router sql/summary/search with fallback. Router off → on (round 2): 25/42 → 32/42; numbers 5/8 → 8/8, negation 2/6 → 5/6, global_summary 4/5 → 5/5. Open: Q27 regression (partial), Q18 partial |
 | M7 Simple UI | Done. Streamlit page (`./dev.ps1 ui`, http://localhost:8501) talks to `POST /ask`: answer, sources, route, SQL + rows, access-level switch. Checked in Chrome. Owner: record demo video |
-| M8 Backend for the showcase | **Done**: security + conversation memory (follow-ups 7/7); live trace `/ask/stream`, document register, upload jobs, PDF file route; graph from the fact tables, Proof endpoints, precision@5 / faithfulness / latency. Next: M9 (React UI) |
+| M8 Backend for the showcase | **Done**: security + conversation memory (follow-ups 7/7); live trace `/ask/stream`, document register, upload jobs, PDF file route; graph from the fact tables, Proof endpoints, precision@5 / faithfulness / latency |
+| M9 Showcase web app | Part A done (`web/`: frame, How it works, Proof; `GET /app/config`). Next: Part B (Ask), Part C (Knowledge) |
+| M10 Deploy to AWS | **Live** at https://15-252-230-2.sslip.io (login required; logins in the owner's `.env.logins`). EC2 `i-07c2fc0f9d4b40ab5`, t4g.xlarge, ap-south-1, Elastic IP 15.252.230.2. Ship changes with `git push` + `./dev.ps1 deploy` |
 
 ## Decisions made so far (and why)
 - **Shortcuts:** `dev.ps1` (PowerShell), not a Makefile: the owner is on Windows.
@@ -59,6 +61,12 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 - **Hidden reasoning budget:** Nemotron sometimes spends all `max_tokens` on reasoning and returns nothing
   (`finish_reason: length`). Extraction and faithfulness retry once with reasoning off (`*_retry_options`).
 - **Windows:** call the API on `127.0.0.1`, not `localhost` (IPv6 first costs ~2 s per request).
+- **M10 deploy:** one EC2 (Graviton t4g.xlarge, Mumbai) runs `docker-compose.prod.yml`; only Caddy has ports
+  (80/443). Caddy = Let's Encrypt HTTPS + basic auth (2 bcrypt logins) + adds `X-API-Key` on `/api` server side.
+  Server settings live in `.env.prod` on the laptop (copied as the server's `.env`); `DEPLOY_*` in the laptop `.env`.
+  Uploads, cache and eval results are host folders (`~/org-intel/data`, `eval/results`) mounted into the API.
+  Resources are tagged `project=org-intel`; the same AWS account also runs other systems (school-os, nimbusiq): never touch those.
+  The IAM user `softneurons` has `AmazonEC2FullAccess` only.
 - **Claude Code permissions:** `.claude/settings.json` blocks reading `.env` but allows `.env.example`.
 
 ## Owner to-do
@@ -68,6 +76,8 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 4. Review M2 output (see `docs/explain/M2.md`, "Your task").
 5. Decide whether to chase the Q27/Q18 "context fact" gap (`docs/explain/M6.md`, "Round 2").
 6. Record the first demo video (script in `docs/explain/M7.md`).
+7. AWS: set a budget alert (Billing → Budgets, e.g. $30/month); **stop the instance** when nobody is testing (`deploy/README.md` §9).
+8. Send testers the link and the tester login from `.env.logins` (password in a separate message).
 
 ## Setting up a new laptop
 ```powershell

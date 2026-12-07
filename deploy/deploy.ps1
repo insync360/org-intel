@@ -16,6 +16,13 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Docker and ssh write progress to stderr. Windows PowerShell 5.1 can turn that text into errors (e.g. when the
+# output is captured with 2>&1), so native commands below run with "Continue" and are judged by their exit code.
+function Invoke-Native([scriptblock]$Block) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { & $Block 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $saved }
+}
 $Root = Split-Path $PSScriptRoot -Parent
 Set-Location $Root
 
@@ -51,19 +58,19 @@ $Target = "$User@$HostName"
 $SshOpts = @("-i", $Key, "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30")
 
 function Invoke-Remote([string]$Command) {
-    & ssh @SshOpts $Target $Command
+    Invoke-Native { ssh @SshOpts $Target $Command }
     if ($LASTEXITCODE -ne 0) { throw "Server command failed (exit $LASTEXITCODE): $Command" }
 }
 
 function Invoke-Server([string]$Step) { Invoke-Remote "cd '$Dir' && bash deploy/server.sh $Step" }
 
 function Copy-ToServer([string[]]$Paths, [string]$Destination) {
-    & scp @SshOpts -r -q @Paths "${Target}:$Destination"
+    Invoke-Native { scp @SshOpts -r -q @Paths "${Target}:$Destination" }
     if ($LASTEXITCODE -ne 0) { throw "Upload failed: $($Paths -join ', ')" }
 }
 
 function Copy-FromServer([string]$Source, [string]$Destination) {
-    & scp @SshOpts -r -q "${Target}:$Source" $Destination
+    Invoke-Native { scp @SshOpts -r -q "${Target}:$Source" $Destination }
     if ($LASTEXITCODE -ne 0) { throw "Download failed: $Source" }
 }
 
@@ -75,7 +82,7 @@ function Send-Env {
 }
 
 function Assert-Pushed {
-    git fetch -q origin 2>$null
+    Invoke-Native { git fetch -q origin } | Out-Null
     $local = git rev-parse HEAD
     $remote = git rev-parse origin/main
     if ($local -ne $remote) {
@@ -95,7 +102,7 @@ switch ($Action) {
         Send-Env
         Write-Host "== documents and the NVIDIA cache (the first ingest then makes no new model calls)"
         $bundle = Join-Path $env:TEMP "org-intel-data.tgz"
-        tar -czf $bundle data/samples data/cache   # Windows' built-in tar; one file uploads faster than 250
+        Invoke-Native { tar -czf $bundle data/samples data/cache }   # Windows' built-in tar: one upload, not 250
         if ($LASTEXITCODE -ne 0) { throw "Could not pack data/samples and data/cache" }
         Copy-ToServer @($bundle) "/tmp/org-intel-data.tgz"
         Remove-Item $bundle

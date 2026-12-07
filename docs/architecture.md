@@ -60,7 +60,7 @@ Failure types: `doc_says`, `exact_id`, `numbers`, `multi_hop`, `global_summary`,
 |---|---|---|
 | API | FastAPI: `/ask`, `/ask/stream` (live trace), `/documents` (register, upload), `/jobs/{id}`, `/documents/{file}/file`, `/graph`, `/eval/runs`, `/eval/latest`, `/eval/compare` | Same, behind SSO |
 | UI | Streamlit page, a thin client of `POST /ask` (M7) | Any front end on the same API, behind SSO |
-| Deploy | docker-compose (laptop → Oracle Cloud free VM) | Kubernetes, self-hosted NIMs |
+| Deploy | docker-compose; M10: one AWS EC2 (t4g.xlarge) with `docker-compose.prod.yml`, Caddy for HTTPS + basic-auth login + API key injection; `./dev.ps1 deploy` | Kubernetes, self-hosted NIMs, SSO |
 | Models | build.nvidia.com free API (dev only) | Client's GPUs / paid NIMs |
 
 ## Per-client config (example)

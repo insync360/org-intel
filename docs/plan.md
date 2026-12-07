@@ -93,7 +93,7 @@ Target: one EC2 instance running the same docker-compose stack (API + web app + 
 - [x] Login in front of everything (app login with users from `.env`, or Caddy basic auth as a first step); every API call needs it
 - [x] `deploy/README.md`: step-by-step owner guide (launch instance, security group, Elastic IP, DNS, first deploy, update, stop/start to save money, backups)
 - [x] `./dev.ps1 deploy` (was `scripts/deploy.sh`; PowerShell + `deploy/server.sh`): from the laptop, over SSH: pull the latest `main` on the server, build, `docker compose up -d`, run the health check, print the URL
-- [ ] On first deploy: load the sample documents and run `./dev.ps1 eval` on the server so the Proof screen has data
+- [x] On first deploy: load the sample documents ~~and run `./dev.ps1 eval` on the server~~ (not needed: scorecards are in git, so Proof has data)
 - [ ] Optional later: GitHub Actions deploys on every push to `main`
 - Owner: AWS console steps from `deploy/README.md` (instance, Elastic IP, security group 22 from your IP only, 80/443 open; a domain or subdomain pointing at the Elastic IP); put the production `.env` on the server, never in git; set an AWS budget alert
 - Done when: someone on another network opens the HTTPS link, logs in, asks a question, sees the route, uploads a PDF and finds it in the register
