@@ -4,7 +4,20 @@ department_default: quality
 
 doc_types:
   sop:       { match: "SOP-*",  chunker: by_heading, max_tokens: 800 }
-  spec:      { match: "SPEC-*", chunker: key_value,  keyword_boost: true }
+  spec:
+    match: "SPEC-*"
+    chunker: key_value
+    keyword_boost: true
+    structured:                  # M8: what each part is made of -> the knowledge graph (GET /graph)
+      table: components
+      rows: many
+      routable: false            # not offered to the SQL router yet (a separate experiment, one line)
+      description: "One row per physical component or material a part is built from (gaskets, bolts, plates, castings), from a part or component specification. Not manufacturing steps, machines, tests or ratings"
+      columns:
+        part:           { type: text, description: "the part code the component is used on, e.g. HX-4421 (for a component's own spec: the part it is used on)" }
+        component:      { type: text, description: "the component or material, copied exactly as written in the document, e.g. Tie-bolts TB-M16 or Plate material stainless steel SS316L" }
+        component_code: { type: text, description: "the component's own code if one is written, e.g. GK-118 or TB-M16; null if none" }
+        supplier:       { type: text, description: "the supplier named for this component in the spec, exactly as written; null if none" }
   qc_report:
     match: "QC-*"
     chunker: default
@@ -81,6 +94,8 @@ answer:
 enrichment:              # M6: once per document at ingestion
   model: llm                      # llm | llm_light
   extraction_max_tokens: 4096     # structured facts as JSON (includes hidden reasoning)
+  extraction_retry_max_tokens: 4096  # M8: unreadable reply (reasoning used the whole budget): one retry...
+  extraction_retry_options: { chat_template_kwargs: { enable_thinking: false } }  # ...with reasoning off
   summaries: true                 # one summary per document -> Postgres + a summary chunk in Milvus
   summary_max_tokens: 2048
   max_document_chars: 20000       # a longer document is cut before it goes to the LLM
@@ -118,6 +133,23 @@ evaluation:
   judge_model: llm              # llm | llm_light: which model grades the answers
   judge_max_tokens: 4096        # includes the judge's hidden reasoning (2048 ran out on long answers: M6)
   judge_retry_max_tokens: 8192  # unreadable judge reply (out of tokens while reasoning): one retry with this budget
+  faithfulness_model: llm       # M8: checks every claim of an answer against the sources the model was given
+  faithfulness_max_tokens: 4096
+  faithfulness_retry_options: { chat_template_kwargs: { enable_thinking: false } }  # reasoning used the budget: retry without
+  proof:                        # M8: GET /eval/compare's default pair (the newest run with each label)
+    baseline: router-off
+    current: router-on
+    regression_upto: 40         # Q01-Q40 are frozen: a drop there is a regression
+
+graph:                   # M8: GET /graph, built from the fact tables (a later Neo4j milestone keeps the JSON shape)
+  defects:    { table: defects, machine: machine, part: part, kind: defect_type, count: defect_count }
+  components: { table: components, part: part, component: component, code: component_code, supplier: supplier }
+  contracts:
+    table: contracts
+    supplier: supplier
+    supplies: supplies
+    details: [country, end_date, has_renewal_clause, has_warranty_clause, warranty_months]
+  min_match_word: 4               # a component-name word at least this long must appear in the contract's scope
 
 ui:                      # M7: the demo web page (./dev.ps1 ui); it calls POST /ask on API_URL
   title: "org-intel: ask the company documents"

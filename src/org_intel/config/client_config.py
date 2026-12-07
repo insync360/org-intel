@@ -40,6 +40,7 @@ class StructuredConfig(_Strict):
     rows: Literal["one", "many"]  # one row per document (a contract) or many (a defect table)
     description: str  # what one row means
     columns: dict[str, ColumnConfig]
+    routable: bool = True  # M8: False = stored and used (e.g. by the graph) but not offered to the SQL router
 
     @model_validator(mode="after")
     def _names_are_safe(self) -> "StructuredConfig":
@@ -97,6 +98,10 @@ class EnrichmentConfig(_Strict):
 
     model: ModelName
     extraction_max_tokens: int = Field(gt=0)
+    # M8: one retry when the reply can't be read (hidden reasoning used the whole budget): this budget, these
+    # request options (e.g. reasoning off). None = no retry.
+    extraction_retry_max_tokens: int | None = Field(default=None, gt=0)
+    extraction_retry_options: dict[str, Any] = Field(default_factory=dict)
     summaries: bool = True
     summary_max_tokens: int = Field(gt=0)
     max_document_chars: int = Field(gt=0)  # longer documents are cut before they go to the LLM
@@ -134,6 +139,14 @@ class UploadsConfig(_Strict):
     jobs_kept: int = Field(gt=0)
 
 
+class ProofConfig(_Strict):
+    """Which runs the Proof screen compares by default (M8): the newest run with each label."""
+
+    baseline: str  # e.g. "router-off"
+    current: str  # e.g. "router-on"
+    regression_upto: int = Field(gt=0)  # questions Q01..Qn are the frozen regression set
+
+
 class EvaluationConfig(_Strict):
     golden_path: Path
     results_dir: Path
@@ -142,6 +155,48 @@ class EvaluationConfig(_Strict):
     judge_model: ModelName
     judge_max_tokens: int = Field(gt=0)
     judge_retry_max_tokens: int | None = Field(default=None, gt=0)  # one retry when the judge's reply is unreadable
+    faithfulness_model: ModelName  # M8: the judge that checks every claim against the sources the model was given
+    faithfulness_max_tokens: int = Field(gt=0)
+    faithfulness_retry_options: dict[str, Any] = Field(default_factory=dict)  # unreadable reply: one retry with these
+    proof: ProofConfig
+
+
+class GraphDefects(_Strict):
+    """Machine -> part links ("has defects on"), from a fact table."""
+
+    table: str
+    machine: str
+    part: str
+    kind: str  # defect type column
+    count: str  # defect count column
+
+
+class GraphComponents(_Strict):
+    """Part -> component links ("uses"), and the supplier a spec names for the component."""
+
+    table: str
+    part: str
+    component: str
+    code: str
+    supplier: str
+
+
+class GraphContracts(_Strict):
+    """Supplier -> contract links ("under contract"); `supplies` is matched against components."""
+
+    table: str
+    supplier: str
+    supplies: str
+    details: list[str] = Field(default_factory=list)  # columns shown on the contract node
+
+
+class GraphConfig(_Strict):
+    """GET /graph (M8): which fact tables and columns hold the entities. Built from Postgres for now."""
+
+    defects: GraphDefects
+    components: GraphComponents
+    contracts: GraphContracts
+    min_match_word: int = Field(default=4, gt=0)  # rule 3: a component-name word this long must be in `supplies`
 
 
 class ExampleQuestion(_Strict):
@@ -171,6 +226,7 @@ class ClientConfig(_Strict):
     memory: MemoryConfig
     uploads: UploadsConfig
     evaluation: EvaluationConfig
+    graph: GraphConfig
     ui: UiConfig
 
     @model_validator(mode="after")
@@ -180,7 +236,20 @@ class ClientConfig(_Strict):
         tables = [t.structured.table for t in self.doc_types.values() if t.structured]
         if len(tables) != len(set(tables)):
             raise ValueError(f"two doc types use the same structured table: {tables}")
+        self._graph_columns_exist()
         return self
+
+    def _graph_columns_exist(self) -> None:
+        columns = {s.table: set(s.columns) for s in self.structured_types().values()}
+        for name, part in (("defects", self.graph.defects), ("components", self.graph.components),
+                           ("contracts", self.graph.contracts)):
+            if part.table not in columns:
+                raise ValueError(f"graph.{name}.table '{part.table}' is not a structured table")
+            wanted = [v for k, v in part.model_dump().items() if k not in ("table", "details")]
+            wanted += getattr(part, "details", [])
+            missing = [c for c in wanted if c not in columns[part.table]]
+            if missing:
+                raise ValueError(f"graph.{name}: columns {missing} are not in table '{part.table}'")
 
     def structured_types(self) -> dict[str, StructuredConfig]:
         """{doc_type: its structured config}, only for doc types that have one."""

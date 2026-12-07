@@ -153,12 +153,24 @@ class StructuredExtractor:
     def extract(self, doc: Document, cfg: StructuredConfig) -> Extraction:
         text = document_text(doc, self._config.max_document_chars)
         prompt = build_extract_prompt(cfg, doc.source, text)
-        raw = self._llm.chat([Message("user", prompt)], temperature=0, max_tokens=self._config.extraction_max_tokens)
+        raw = self._ask(prompt, self._config.extraction_max_tokens)
         data = find_json_object(raw)
-        if data is None or not isinstance(data.get("rows"), list):
+        if _unreadable(data) and self._config.extraction_retry_max_tokens:
+            # Usually the hidden reasoning used the whole budget and left no reply: once more, reasoning off
+            raw = self._ask(prompt, self._config.extraction_retry_max_tokens, self._config.extraction_retry_options)
+            data = find_json_object(raw)
+        if _unreadable(data):
             return Extraction(cfg.table, [], [f"unreadable extraction reply: {strip_think(raw)[:200]}"])
         rows, dropped = clean_rows(data["rows"], cfg, text)
         return Extraction(cfg.table, rows, dropped)
+
+
+    def _ask(self, prompt: str, max_tokens: int, options: dict | None = None) -> str:
+        return self._llm.chat([Message("user", prompt)], temperature=0, max_tokens=max_tokens, **(options or {}))
+
+
+def _unreadable(data: dict | None) -> bool:
+    return data is None or not isinstance(data.get("rows"), list)
 
 
 class Summarizer:

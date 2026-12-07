@@ -32,7 +32,7 @@ def print_facts(report: IngestReport, facts: PostgresStore) -> None:
     summaries = sum(f.summarized for f in report.files)
     print(f"\nPostgres: {facts.count(DOCUMENTS_TABLE)} documents; this run wrote {summaries} summaries and "
           f"{sum(f.facts for f in report.files)} fact rows.")
-    for name in facts.tables():
+    for name in facts.all_tables():
         print(f"  table {name:<10} {facts.count(name):>5} rows")
     for f in report.files:
         for reason in f.dropped:

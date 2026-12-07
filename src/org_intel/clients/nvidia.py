@@ -89,17 +89,21 @@ class NvidiaClients:
     embedder: NvidiaEmbedder
     reranker: NvidiaReranker
     cache: DiskCache
+    poster: CachedPoster  # M8: read_cache switch and the retry count
 
 
-def build_nvidia_clients(settings: NvidiaSettings, http: httpx.Client | None = None) -> NvidiaClients:
-    """Wire everything from settings. Pass `http` in tests to fake the network."""
+def build_nvidia_clients(settings: NvidiaSettings, http: httpx.Client | None = None,
+                         read_cache: bool = True) -> NvidiaClients:
+    """Wire everything from settings. Pass `http` in tests to fake the network.
+    `read_cache` False: every request goes to the API (latency runs); responses are still saved."""
     if http is None:
         http = httpx.Client(
             headers={"Authorization": f"Bearer {settings.nvidia_api_key.get_secret_value()}"},
             timeout=settings.nvidia_timeout_seconds,
         )
     cache = DiskCache(settings.cache_dir)
-    poster = CachedPoster(http, cache, settings.nvidia_max_retries, settings.nvidia_backoff_seconds)
+    poster = CachedPoster(http, cache, settings.nvidia_max_retries, settings.nvidia_backoff_seconds,
+                          read_cache=read_cache)
     base = settings.nvidia_base_url
     return NvidiaClients(
         llm=NvidiaChat(poster, base, settings.llm_model),
@@ -109,4 +113,5 @@ def build_nvidia_clients(settings: NvidiaSettings, http: httpx.Client | None = N
         ),
         reranker=NvidiaReranker(poster, settings.rerank_url, settings.rerank_model),
         cache=cache,
+        poster=poster,
     )

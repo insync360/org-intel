@@ -25,16 +25,21 @@ class CachedPoster:
         max_retries: int,
         backoff_seconds: float,
         sleep: Callable[[float], None] = time.sleep,
+        read_cache: bool = True,
     ) -> None:
         self._client = client
         self.cache = cache
         self._max_retries = max_retries
         self._backoff = backoff_seconds
         self._sleep = sleep
+        self.read_cache = read_cache  # M8: False = always call the API (latency runs); responses are still saved
+        self.retries = 0  # waits after HTTP 429 / 5xx so far (latency runs report them)
 
     def post(self, url: str, payload: dict[str, Any]) -> Any:
         key = cache_key(url, payload)
-        cached = self.cache.get(key)
+        if not self.read_cache:
+            self.cache.misses += 1  # a real call: counted as "new" so the run's API-call line stays true
+        cached = self.cache.get(key) if self.read_cache else None
         if cached is not None:
             return cached
         data = self._post_with_retry(url, payload)
@@ -50,6 +55,7 @@ class CachedPoster:
                 raise ModelApiError(
                     f"{url} -> HTTP {response.status_code}: {response.text[:500]}"
                 )
+            self.retries += 1
             self._sleep(self._wait_seconds(response, attempt))
         raise AssertionError("unreachable")
 

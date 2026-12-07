@@ -52,7 +52,8 @@ def _run(store: PostgresStore, query: str, levels: list[str], timeout_ms: int = 
 
 
 def test_tables_come_from_config(store: PostgresStore) -> None:
-    assert set(store.tables()) == {"defects", "contracts"}
+    assert set(store.tables()) == {"defects", "contracts"}  # routable only (M8)
+    assert set(store.all_tables()) == {"defects", "contracts", "components"}
     assert store.count(DOCUMENTS_TABLE) == 3
     assert store.file_hash_of("CTR-1.pdf") == "hash-CTR-1.pdf"
     assert store.file_hash_of("nope.pdf") is None

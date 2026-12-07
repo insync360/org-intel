@@ -70,3 +70,67 @@ class LlmJudge:
     def _ask(self, prompt: str, max_tokens: int) -> Verdict:
         raw = self._llm.chat([Message("user", prompt)], temperature=0, max_tokens=max_tokens)
         return parse_verdict(raw)
+
+
+# --- M8: faithfulness: is every claim in the answer backed by the text the model was given? ----------------
+
+FAITHFUL, PARTLY, UNFAITHFUL = "faithful", "partly", "unfaithful"
+
+FAITHFULNESS_PROMPT = """You check whether a company document assistant's answer is supported by the sources it was given.
+
+Sources the assistant was given:
+{sources}
+
+Question: {question}
+Assistant answer: {answer}
+
+List the factual claims in the answer (numbers, names, dates, codes, yes/no statements). A claim is supported only
+if a source above states it; values must match exactly. Ignore citation markers like [1] and general wording.
+- "faithful": every claim is supported.
+- "partly": the main claim is supported, but at least one other claim is not.
+- "unfaithful": the main claim is not supported by the sources.
+
+Reply with JSON only, on one line, for example:
+{{"verdict": "partly", "unsupported": ["the 6-month interval"]}}"""
+
+_FAITH_VERDICTS = {FAITHFUL, PARTLY, UNFAITHFUL}
+
+
+@dataclass(frozen=True)
+class Faithfulness:
+    verdict: str  # FAITHFUL | PARTLY | UNFAITHFUL | ERROR
+    unsupported: tuple[str, ...] = ()
+
+
+def parse_faithfulness(raw: str) -> Faithfulness:
+    text = _THINK.sub("", raw)
+    for candidate in re.findall(r"\{.*\}", text, re.DOTALL) + _JSON_OBJECT.findall(text):
+        try:
+            data = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        verdict = str(data.get("verdict", "")).strip().lower()
+        if verdict in _FAITH_VERDICTS:
+            claims = data.get("unsupported") or []
+            return Faithfulness(verdict, tuple(str(c) for c in claims) if isinstance(claims, list) else (str(claims),))
+    return Faithfulness(ERROR, (f"unreadable judge reply: {raw.strip()[:200]}",))
+
+
+class FaithfulnessJudge:
+    def __init__(self, llm: ChatClient, max_tokens: int, retry_options: dict | None = None) -> None:
+        self._llm = llm
+        self._max_tokens = max_tokens
+        self._retry_options = retry_options  # e.g. reasoning off: used once when the reply can't be read
+
+    def check(self, question: str, evidence: list[str], answer: str) -> Faithfulness:
+        if not evidence:
+            return Faithfulness(ERROR, ("no sources recorded for this answer",))
+        prompt = FAITHFULNESS_PROMPT.format(sources="\n\n".join(evidence), question=question, answer=answer)
+        result = self._ask(prompt, {})
+        if result.verdict == ERROR and self._retry_options:
+            result = self._ask(prompt, self._retry_options)  # hidden reasoning used the whole budget: once more
+        return result
+
+    def _ask(self, prompt: str, options: dict) -> Faithfulness:
+        raw = self._llm.chat([Message("user", prompt)], temperature=0, max_tokens=self._max_tokens, **options)
+        return parse_faithfulness(raw)

@@ -20,6 +20,13 @@ def _frac(part: int, whole: int) -> str:
     return "-" if not whole else f"{part}/{whole}"
 
 
+def _pair(o: dict[str, Any]) -> str:
+    """Latency "p50 / p95"; "-" for runs from before M8 Part C."""
+    if o.get("latency_p50") is None:
+        return "-"
+    return f"{o['latency_p50']} / {o['latency_p95']}"
+
+
 def flips(a_rows: list[dict], b_rows: list[dict]) -> list[dict[str, Any]]:
     """Questions whose outcome changed between run A and run B."""
     before = {r["id"]: r for r in a_rows}
@@ -55,6 +62,10 @@ def compare_markdown(a: dict[str, Any], b: dict[str, Any], regression_upto: int)
         f"| Wrong | {_cell(oa['wrong'], ob['wrong'])} |",
         f"| False declines | {_cell(oa['false_declines'], ob['false_declines'])} |",
         f"| Correct declines | {_cell(_frac(oa['correct_declines'], oa['unanswerable']), _frac(ob['correct_declines'], ob['unanswerable']))} |",
+        f"| Precision@k | {_cell(oa.get('precision_at_k', '-'), ob.get('precision_at_k', '-'))} |",
+        f"| Faithful | {_cell(_frac(oa.get('faithful', 0), oa.get('faith_checked', 0)), _frac(ob.get('faithful', 0), ob.get('faith_checked', 0)))} |",
+        f"| Latency p50 / p95 (s; cache {ma.get('cache', 'on')} → {mb.get('cache', 'on')}) | "
+        f"{_cell(_pair(oa), _pair(ob))} |",
         "",
         "## Per failure type (A → B)",
         "",

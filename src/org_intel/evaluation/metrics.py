@@ -1,5 +1,6 @@
 """Scoring functions. Pure: lists and strings in, numbers out. No models, no databases."""
 
+import math
 import re
 
 
@@ -43,3 +44,24 @@ def citation_hit(cited_sources: list[str], expected: list[str]) -> bool:
 
 def mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
+
+
+def precision_at_k(ranked_sources: list[str], expected: list[str], k: int) -> float:
+    """Share of the top-k passages that come from a document holding the answer (M8).
+
+    Recall@k asks "is the right document in there at all?"; precision@k asks "how much of what the model reads
+    is useful?". Fewer than k passages: divided by how many there are.
+    """
+    top = ranked_sources[:k]
+    if not top:
+        return 0.0
+    return sum(1 for source in top if source in expected) / len(top)
+
+
+def percentile(values: list[float], share: float) -> float | None:
+    """Nearest-rank percentile: the smallest value with at least `share` of all values at or below it."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = math.ceil(share * len(ordered) - 1e-9)  # e.g. p95 of 20 values: the 19th smallest
+    return ordered[min(max(rank, 1), len(ordered)) - 1]

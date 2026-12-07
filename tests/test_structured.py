@@ -130,3 +130,29 @@ def test_find_json_object() -> None:
     assert find_json_object('text {"a": 1} more') == {"a": 1}
     assert find_json_object('```json\n{"rows": []}\n```') == {"rows": []}
     assert find_json_object("[1, 2]") is None and find_json_object("") is None
+
+
+def test_extractor_retries_once_with_more_room(config: ClientConfig) -> None:
+    """M8: hidden reasoning used the whole budget (empty reply): one retry, with the retry options (reasoning off)."""
+    class TwoReplies:
+        def __init__(self) -> None:
+            self.budgets: list[object] = []
+
+        def chat(self, messages, **options):
+            self.budgets.append((options["max_tokens"], options.get("chat_template_kwargs")))
+            if len(self.budgets) == 1:
+                return ""
+            return ('{"rows": [{"period": "2026-10", "machine": "CNC-07", "part": "VB-2207", '
+                    '"defect_type": "porosity", "defect_count": 14}]}')
+
+    llm = TwoReplies()
+    result = StructuredExtractor(llm, config.enrichment).extract(_doc(QC_TEXT), config.doc_types["qc_report"].structured)
+    assert len(result.rows) == 1 and result.dropped == []
+    assert llm.budgets == [(config.enrichment.extraction_max_tokens, None),
+                           (config.enrichment.extraction_retry_max_tokens, {"enable_thinking": False})]
+
+
+def test_extractor_does_not_retry_a_good_reply(config: ClientConfig) -> None:
+    llm = FakeLLM('{"rows": []}')
+    StructuredExtractor(llm, config.enrichment).extract(_doc(QC_TEXT), config.doc_types["qc_report"].structured)
+    assert llm.options["max_tokens"] == config.enrichment.extraction_max_tokens

@@ -40,6 +40,21 @@ def accuracy_line(o: dict[str, Any], judged: bool) -> str:
             f"(partial {o['partial']}, wrong {o['wrong']}, judge errors {o['judge_errors']}) |")
 
 
+def faithfulness_line(o: dict[str, Any]) -> str:
+    if not o.get("faith_checked"):
+        return "| Faithful (every claim in the sources given) | n/a: judge off |"
+    return (f"| Faithful (every claim in the sources given) | **{_frac(o['faithful'], o['faith_checked'])}** "
+            f"(partly {o['partly_faithful']}, unfaithful {o['unfaithful']}, judge errors {o.get('faith_errors', 0)}) |")
+
+
+def latency_line(o: dict[str, Any], meta: dict[str, Any]) -> str:
+    cache = meta.get("cache", "on")
+    retries = meta.get("api_calls", {}).get("retries")
+    note = "real model calls" if cache == "off" else "answers from the cache: not real latency"
+    extra = f", {retries} retries after 429/5xx" if retries else ""
+    return f"| Latency per question p50 / p95 | {_num(o.get('latency_p50'), 1)} s / {_num(o.get('latency_p95'), 1)} s ({note}{extra}) |"
+
+
 def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str, Any]) -> str:
     o = summary["overall"]
     k = meta.get("k", 5)
@@ -49,7 +64,7 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
         f"{o['n']} questions ({o['answerable']} answerable, {o['unanswerable']} unanswerable).  "
         f"Access level `{meta.get('access_level')}`.  Judge: `{meta.get('judge_model') or 'off'}`.  "
         f"Router: **{meta.get('routing', 'off')}**.  Memory: **{meta.get('memory', 'on')}**.  "
-        f"Git `{meta.get('git_commit', '?')}`.",
+        f"Cache: **{meta.get('cache', 'on')}**.  Git `{meta.get('git_commit', '?')}`.",
         "",
         "## Headline",
         "",
@@ -57,9 +72,12 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
         "|---|---|",
         accuracy_line(o, judged=bool(meta.get("judge_model"))),
         f"| Recall@{k} | {_num(o['recall_at_k'])} |",
+        f"| Precision@{k} (share of the passages read that come from a right document) | {_num(o.get('precision_at_k'))} |",
         f"| MRR without → with reranker | {_num(o['mrr_hybrid'])} → {_num(o['mrr_rerank'])} |",
         f"| Key facts present | {_num(o['key_facts'])} |",
         f"| Citation points to a right document | {_frac(o['citation_hits'], o['answered'])} |",
+        faithfulness_line(o),
+        latency_line(o, meta),
         f"| Correct declines (unanswerable said \"not found\") | {_frac(o['correct_declines'], o['unanswerable'])} |",
         f"| False declines (answerable said \"not found\") | {_frac(o['false_declines'], o['answerable'])} |",
         f"| Routes used | {routes_text(o.get('routes', {}))} |",
@@ -94,6 +112,11 @@ def scorecard_markdown(summary: dict[str, Any], rows: list[Row], meta: dict[str,
         ]
         if r.reason:
             lines.append(f"  - why: {r.reason}")
+    unfaithful = [r for r in rows if r.faithfulness in ("partly", "unfaithful")]
+    if unfaithful:
+        lines += ["", f"## Claims without a source ({len(unfaithful)})", ""]
+        for r in unfaithful:
+            lines.append(f"- **{r.id}** {r.faithfulness} (route `{r.route}`): " + "; ".join(r.unsupported)[:300])
     return "\n".join(lines) + "\n"
 
 

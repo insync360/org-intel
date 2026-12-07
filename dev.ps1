@@ -10,7 +10,7 @@
 #   samples   regenerate the synthetic PDFs (data/samples) and eval/golden.yaml
 #   ingest    ingest data/samples into Milvus + Postgres (or: ./dev.ps1 ingest <folder> [--rebuild])
 #   ask       ask a question: ./dev.ps1 ask "What is the torque for HX-4421?" [--access confidential]
-#   eval      run the golden questions -> eval/results/  [--ids Q01,Q17] [--no-judge] [--router on|off] [--memory on|off]
+#   eval      run the golden questions -> eval/results/  [--ids Q01,Q17] [--no-judge] [--router on|off] [--memory on|off] [--no-cache]
 #   eval-compare  compare two runs: ./dev.ps1 eval-compare <before.json> <after.json>
 #   ui        the demo web page on http://localhost:8501 (start the API with 'run' in another terminal)
 

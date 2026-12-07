@@ -230,7 +230,21 @@ class PostgresStore:
                 totals[name] = {"rows": rows, "documents": documents}
         return totals
 
+    def fact_rows(self, table: str, access_levels: list[str]) -> list[dict[str, Any]]:
+        """Every row of one fact table the caller may see, latest revisions only (the graph, M8). Reader role."""
+        if table not in self._tables:
+            raise ValueError(f"unknown fact table '{table}'")
+        with self._connect(read_only=True) as conn, conn.cursor() as cur:
+            self._enter_reader(cur, access_levels, latest_only=True, timeout_ms=5000)
+            cur.execute(sql.SQL("SELECT * FROM {} ORDER BY source").format(sql.Identifier(table)))
+            names = [d.name for d in cur.description]
+            return [dict(zip(names, row)) for row in cur.fetchall()]
+
     def tables(self) -> dict[str, StructuredConfig]:
+        """The tables the SQL router may use (`routable` in config). `all_tables()` for every fact table."""
+        return {name: cfg for name, cfg in self._tables.items() if cfg.routable}
+
+    def all_tables(self) -> dict[str, StructuredConfig]:
         return dict(self._tables)
 
     def _enter_reader(self, cur: psycopg.Cursor, access_levels: list[str], latest_only: bool, timeout_ms: int) -> None:

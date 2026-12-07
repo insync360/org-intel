@@ -6,8 +6,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from org_intel.evaluation.judge import CORRECT, ERROR, PARTIAL, WRONG, Verdict
-from org_intel.evaluation.metrics import citation_hit, mean, must_contain_score, recall_at_k, reciprocal_rank
+from org_intel.evaluation.judge import (CORRECT, ERROR, FAITHFUL, PARTIAL, PARTLY, UNFAITHFUL, WRONG, Faithfulness,
+                                       Verdict)
+from org_intel.evaluation.metrics import (citation_hit, mean, must_contain_score, percentile, precision_at_k,
+                                          recall_at_k, reciprocal_rank)
 from org_intel.query.pipeline import Answer, Found
 from org_intel.query.retriever import Candidate
 from org_intel.query.rewriter import Turn
@@ -27,6 +29,10 @@ class Judge(Protocol):
     def judge(self, question: str, reference: str, answer: str) -> Verdict: ...
 
 
+class FaithJudge(Protocol):
+    def check(self, question: str, evidence: list[str], answer: str) -> Faithfulness: ...
+
+
 @dataclass
 class Row:
     """Everything measured for one golden question."""
@@ -42,6 +48,7 @@ class Row:
     declined_reason: str | None = None
     cited_sources: list[str] = field(default_factory=list)
     recall_at_k: float | None = None  # answerable only
+    precision_at_k: float | None = None  # M8: share of the top-k passages from a right document (answerable only)
     mrr_hybrid: float | None = None  # first right chunk, retrieval order
     mrr_rerank: float | None = None  # first right chunk, after reranking
     top_rerank_score: float | None = None
@@ -54,6 +61,9 @@ class Row:
     history: list[dict[str, str]] = field(default_factory=list)  # M8: earlier turns sent with a follow-up
     rewritten_question: str | None = None  # M8: the standalone question the follow-up became
     read_ok: bool | None = None  # M8: the question searched with names what the follow-up refers to (golden read_as)
+    faithfulness: str | None = None  # M8: faithful | partly | unfaithful | error; None if not checked
+    unsupported: list[str] = field(default_factory=list)  # M8: claims the faithfulness judge found no source for
+    ask_seconds: float = 0.0  # M8: time of pipeline.ask alone (the latency a user waits), without scoring/judging
     seconds: float = 0.0
 
     @property
@@ -76,8 +86,18 @@ def score_retrieval(row: Row, pipeline: EvalPipeline, access_level: str, k: int)
     row.top_rerank_score = reranked[0].rerank_score if reranked else None
     if row.answerable:
         row.recall_at_k = recall_at_k(ranked, row.expected_sources, k)
+        row.precision_at_k = precision_at_k(ranked, row.expected_sources, k)
         row.mrr_hybrid = reciprocal_rank(hybrid, row.expected_sources)
         row.mrr_rerank = reciprocal_rank(ranked, row.expected_sources)
+
+
+def score_faithfulness(row: Row, answer: Answer, faith: FaithJudge | None) -> None:
+    """Every answer the system gave (unanswerable ones too: a made-up answer should show up as unfaithful)."""
+    if faith is None or not answer.found:
+        return
+    result = faith.check(answer.question if not answer.rewritten_question else answer.rewritten_question,
+                         answer.evidence, answer.answer)
+    row.faithfulness, row.unsupported = result.verdict, list(result.unsupported)
 
 
 def score_answer(row: Row, answer: Answer, facts: list[str], judge: Judge | None) -> None:
@@ -116,7 +136,8 @@ def judge_question(row: Row) -> str:
 
 
 def evaluate_question(
-    q: dict[str, Any], pipeline: EvalPipeline, judge: Judge | None, access_level: str, k: int, memory: bool = True
+    q: dict[str, Any], pipeline: EvalPipeline, judge: Judge | None, access_level: str, k: int, memory: bool = True,
+    faith: FaithJudge | None = None,
 ) -> Row:
     """`memory` False: follow-ups are asked without their history (the A/B test for conversation memory)."""
     start = time.perf_counter()
@@ -126,11 +147,14 @@ def evaluate_question(
         history=list(q.get("history") or []),
     )
     history = [Turn(t["question"], t["answer"]) for t in row.history] if memory else []
+    asked = time.perf_counter()
     answer = pipeline.ask(row.question, access_level, history)
+    row.ask_seconds = round(time.perf_counter() - asked, 2)
     row.rewritten_question = answer.rewritten_question
     row.read_ok = read_ok(row.rewritten_question or row.question, q.get("read_as"))
     score_retrieval(row, pipeline, access_level, k)
     score_answer(row, answer, list(q.get("must_contain") or []), judge)
+    score_faithfulness(row, answer, faith)
     row.seconds = round(time.perf_counter() - start, 2)
     return row
 
@@ -143,10 +167,11 @@ def evaluate(
     k: int,
     progress: Callable[[Row], None] | None = None,
     memory: bool = True,
+    faith: FaithJudge | None = None,
 ) -> list[Row]:
     rows = []
     for q in questions:
-        row = evaluate_question(q, pipeline, judge, access_level, k, memory)
+        row = evaluate_question(q, pipeline, judge, access_level, k, memory, faith)
         rows.append(row)
         if progress:
             progress(row)
@@ -183,6 +208,14 @@ def summarise_group(rows: list[Row]) -> dict[str, Any]:
         "routes": dict(sorted(Counter(r.route for r in rows).items())),
         "follow_ups": sum(1 for r in rows if r.read_ok is not None),
         "read_ok": sum(1 for r in rows if r.read_ok),
+        "precision_at_k": _round(mean([r.precision_at_k for r in answerable if r.precision_at_k is not None])),
+        "faith_checked": sum(1 for r in rows if r.faithfulness is not None),
+        "faithful": sum(1 for r in rows if r.faithfulness == FAITHFUL),
+        "partly_faithful": sum(1 for r in rows if r.faithfulness == PARTLY),
+        "unfaithful": sum(1 for r in rows if r.faithfulness == UNFAITHFUL),
+        "faith_errors": sum(1 for r in rows if r.faithfulness == ERROR),
+        "latency_p50": _round(percentile([r.ask_seconds for r in rows], 0.50)),
+        "latency_p95": _round(percentile([r.ask_seconds for r in rows], 0.95)),
     }
 
 

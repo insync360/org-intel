@@ -14,7 +14,7 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
 | M5 Evaluation | Done. `./dev.ps1 eval` → `eval/results/<date>.md`. Baseline 2026-12-06: 25/35 correct, 0 wrong, 4 false declines (visual ×2, negation, multi-hop), 5/5 correct declines |
 | M6 Structured extraction + summaries | Done. Facts → Postgres (55/55 defect rows, 8/8 contracts exact), summaries, router sql/summary/search with fallback. Router off → on (round 2): 25/42 → 32/42; numbers 5/8 → 8/8, negation 2/6 → 5/6, global_summary 4/5 → 5/5. Open: Q27 regression (partial), Q18 partial |
 | M7 Simple UI | Done. Streamlit page (`./dev.ps1 ui`, http://localhost:8501) talks to `POST /ask`: answer, sources, route, SQL + rows, access-level switch. Checked in Chrome. Owner: record demo video |
-| M8 Backend for the showcase | **Parts A and B done**: security + conversation memory (follow-ups read correctly 7/7); live trace `/ask/stream`, document register, upload jobs, PDF file route. Next: Part C (proof, graph, eval additions) |
+| M8 Backend for the showcase | **Done**: security + conversation memory (follow-ups 7/7); live trace `/ask/stream`, document register, upload jobs, PDF file route; graph from the fact tables, Proof endpoints, precision@5 / faithfulness / latency. Next: M9 (React UI) |
 
 ## Decisions made so far (and why)
 - **Shortcuts:** `dev.ps1` (PowerShell), not a Makefile: the owner is on Windows.
@@ -51,6 +51,13 @@ Then read `CLAUDE.md`, `docs/plan.md` and the latest `docs/explain/M*.md`.
   `/ask` passes none, `/ask/stream` forwards each event as SSE. The final event carries the exact `/ask` answer.
 - **M8 documents:** register, totals and files are read as `kb_reader` (RLS); a file above your level is 404. Files are
   found by exact name in `UPLOAD_DIR` then `DOCUMENTS_DIR`. Uploads: one worker thread, jobs in memory (`JobStore`).
+- **M8 graph:** built per request from `defects`, `components` (from specs, `routable: false`: not offered to the SQL
+  router) and `contracts`, read as `kb_reader`. Columns come from the `graph:` block in `client.yaml`. Component →
+  supplier uses 3 whole-word rules (spec names the supplier; code in scope; part code + name word in scope).
+- **M8 eval:** faithfulness judge sees `Answer.evidence` (the numbered passages, or the SQL query + rows). Judge errors
+  are counted apart. `--no-cache` skips cache reads for the pipeline only (judges stay cached).
+- **Hidden reasoning budget:** Nemotron sometimes spends all `max_tokens` on reasoning and returns nothing
+  (`finish_reason: length`). Extraction and faithfulness retry once with reasoning off (`*_retry_options`).
 - **Windows:** call the API on `127.0.0.1`, not `localhost` (IPv6 first costs ~2 s per request).
 - **Claude Code permissions:** `.claude/settings.json` blocks reading `.env` but allows `.env.example`.
 

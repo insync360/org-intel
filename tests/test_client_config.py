@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from org_intel.config.client_config import ClientConfigError, load_client_config
+from org_intel.config.client_config import ClientConfig, ClientConfigError, load_client_config
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,3 +45,20 @@ def test_ui_timeout_must_be_positive(tmp_path: Path) -> None:
     bad.write_text(text.replace("request_timeout_s: 120", "request_timeout_s: 0"), encoding="utf-8")
     with pytest.raises(ClientConfigError, match="request_timeout_s"):
         load_client_config(bad)
+
+
+def test_components_table_is_not_routable() -> None:
+    """M8: the graph's components table is stored but not offered to the SQL router."""
+    from org_intel.stores.postgres_store import PostgresStore
+    config = load_client_config(ROOT / "config" / "client.yaml")
+    store = PostgresStore("host=unused", "kb", "kb_reader", config)
+    assert set(store.tables()) == {"defects", "contracts"}
+    assert set(store.all_tables()) == {"defects", "contracts", "components"}
+
+
+def test_graph_columns_must_exist() -> None:
+    import yaml
+    raw = yaml.safe_load((ROOT / "config" / "client.yaml").read_text(encoding="utf-8"))
+    raw["graph"]["defects"]["machine"] = "machine_id"
+    with pytest.raises(ValueError, match="machine_id"):
+        ClientConfig.model_validate(raw)

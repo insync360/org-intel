@@ -58,7 +58,7 @@ Failure types: `doc_says`, `exact_id`, `numbers`, `multi_hop`, `global_summary`,
 ## Layer 5 — Serving
 | | Demo | Production |
 |---|---|---|
-| API | FastAPI: `/ask`, `/ask/stream` (live trace), `/documents` (register, upload), `/jobs/{id}`, `/documents/{file}/file` | Same, behind SSO |
+| API | FastAPI: `/ask`, `/ask/stream` (live trace), `/documents` (register, upload), `/jobs/{id}`, `/documents/{file}/file`, `/graph`, `/eval/runs`, `/eval/latest`, `/eval/compare` | Same, behind SSO |
 | UI | Streamlit page, a thin client of `POST /ask` (M7) | Any front end on the same API, behind SSO |
 | Deploy | docker-compose (laptop → Oracle Cloud free VM) | Kubernetes, self-hosted NIMs |
 | Models | build.nvidia.com free API (dev only) | Client's GPUs / paid NIMs |

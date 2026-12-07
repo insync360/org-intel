@@ -436,3 +436,19 @@ def test_no_trace_gives_the_same_answer(config: ClientConfig) -> None:
     plain = p.ask("What is the tie-bolt torque for HX-4421?").to_dict()
     traced, _ = _traced(p, "What is the tie-bolt torque for HX-4421?")
     assert plain == traced.to_dict()
+
+
+# --- M8 Part C: evidence for the faithfulness judge ------------------------------------------------------
+
+def test_search_answer_carries_the_passages_the_model_read(config: ClientConfig) -> None:
+    p, _, _ = _pipeline(config, [_cand(0, "Torque for tie-bolts 52 Nm")], [-1.0])
+    a = p.ask("What is the tie-bolt torque for HX-4421?")
+    assert len(a.evidence) == 1 and a.evidence[0].startswith("[1] ") and "52 Nm" in a.evidence[0]
+    assert "evidence" not in a.to_dict()  # the API response doesn't grow
+
+
+def test_sql_answer_carries_its_rows(config: ClientConfig) -> None:
+    p, _, _, _ = _routed(config, SQL)
+    a = p.ask("Does the Lakeside contract include a warranty?", "confidential")
+    assert a.evidence == ["Database query:\nSELECT ...\n\nQuery result:\nsupplier | sources\n"
+                          "Lakeside Fasteners Inc. | CTR-2026-009.pdf"]

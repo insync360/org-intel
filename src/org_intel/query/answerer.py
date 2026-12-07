@@ -34,8 +34,13 @@ def source_label(c: Candidate) -> str:
     return f"{c.doc_no}{rev}, page {c.page} ({c.source})"
 
 
+def source_blocks(sources: list[Candidate], max_chunk_chars: int) -> list[str]:
+    """The numbered sources exactly as the model sees them (the faithfulness judge gets the same text, M8)."""
+    return [f"[{i}] {source_label(c)}\n{c.text[:max_chunk_chars]}" for i, c in enumerate(sources, start=1)]
+
+
 def build_messages(question: str, sources: list[Candidate], max_chunk_chars: int) -> list[Message]:
-    blocks = [f"[{i}] {source_label(c)}\n{c.text[:max_chunk_chars]}" for i, c in enumerate(sources, start=1)]
+    blocks = source_blocks(sources, max_chunk_chars)
     user = "Sources:\n\n" + "\n\n".join(blocks) + f"\n\nQuestion: {question}"
     return [Message("system", SYSTEM_PROMPT), Message("user", user)]
 

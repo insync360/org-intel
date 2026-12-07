@@ -1,5 +1,6 @@
 """FastAPI app: GET /health (M0), POST /ask (M4; conversation memory M8), POST /ask/stream (M8 live trace),
-documents: GET/POST /documents, GET /jobs/{id}, GET /documents/{source}/file (M8).
+documents: GET/POST /documents, GET /jobs/{id}, GET /documents/{source}/file (M8);
+proof and graph: GET /eval/runs, /eval/latest, /eval/compare, GET /graph (M8).
 
 Every endpoint except /health needs the X-API-Key header (M8): they all live on `protected`, a router whose
 dependency checks the key, so a new endpoint added there can't forget it. The Swagger pages are off unless
@@ -23,6 +24,8 @@ from pydantic import BaseModel, Field
 from org_intel.api.documents import DocumentStore, UploadRejected, build_register, check_upload, find_file
 from org_intel.api.jobs import InMemoryJobStore, JobRunner
 from org_intel.config.client_config import ClientConfig, load_client_config
+from org_intel.evaluation.proof import ResultsFolder, compare_view, run_view
+from org_intel.graph.builder import build_graph
 from org_intel.config.settings import Settings, get_settings
 from org_intel.ingestion.pipeline import FileResult, StageCallback
 from org_intel.query.pipeline import QueryPipeline
@@ -238,6 +241,60 @@ def document_file(source: str, access_level: str | None = Query(default=None),
     if path is None or not store.document_visible(source, levels):
         raise HTTPException(404, "Document not found")
     return FileResponse(path, media_type="application/pdf", filename=source, content_disposition_type="inline")
+
+
+
+# --- M8: knowledge graph ------------------------------------------------------------------------------
+
+@protected.get("/graph")
+def graph(access_level: str | None = None, config: ClientConfig = Depends(get_config),
+          store=Depends(get_document_store)) -> dict:
+    """Machines -> parts -> components -> suppliers -> contracts, from the fact tables the caller may see."""
+    levels, g = _levels(access_level, config), config.graph
+    return build_graph(store.fact_rows(g.defects.table, levels), store.fact_rows(g.components.table, levels),
+                       store.fact_rows(g.contracts.table, levels), g)
+
+
+# --- M8: proof (the committed evaluation results) -----------------------------------------------------
+
+def get_results(config: ClientConfig = Depends(get_config)) -> ResultsFolder:
+    return ResultsFolder(config.evaluation.results_dir)
+
+
+def _load(results: ResultsFolder, run: str | None, label: str) -> dict:
+    name = run or results.latest(label)
+    payload = results.load(name) if name else None
+    if payload is None:
+        raise HTTPException(404, f"No evaluation run '{name or label}' in the results folder")
+    return payload
+
+
+@protected.get("/eval/runs")
+def eval_runs(results: ResultsFolder = Depends(get_results)) -> dict:
+    runs = []
+    for name in results.names():
+        payload = results.load(name.run) or {}
+        meta, o = payload.get("meta", {}), payload.get("summary", {}).get("overall", {})
+        runs.append({"run": name.run, "date": name.date, "label": name.label, "routing": meta.get("routing", "off"),
+                     "memory": meta.get("memory", "on"), "cache": meta.get("cache", "on"),
+                     "questions": meta.get("questions"), "correct": o.get("correct"),
+                     "answerable": o.get("answerable"), "git_commit": meta.get("git_commit")})
+    return {"runs": runs}
+
+
+@protected.get("/eval/latest")
+def eval_latest(label: str | None = None, config: ClientConfig = Depends(get_config),
+                results: ResultsFolder = Depends(get_results)) -> dict:
+    """The newest run with this label (default: evaluation.proof.current), with the Proof screen's metrics."""
+    return run_view(_load(results, None, label or config.evaluation.proof.current))
+
+
+@protected.get("/eval/compare")
+def eval_compare(a: str | None = None, b: str | None = None, config: ClientConfig = Depends(get_config),
+                 results: ResultsFolder = Depends(get_results)) -> dict:
+    """Two runs side by side (default: the newest baseline vs the newest current run from config)."""
+    proof = config.evaluation.proof
+    return compare_view(_load(results, a, proof.baseline), _load(results, b, proof.current), proof.regression_upto)
 
 
 app.include_router(protected)  # last: every route above is registered first

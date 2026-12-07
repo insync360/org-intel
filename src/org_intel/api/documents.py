@@ -23,6 +23,8 @@ class DocumentStore(Protocol):
 
     def document_visible(self, source: str, access_levels: list[str]) -> bool: ...
 
+    def fact_rows(self, table: str, access_levels: list[str]) -> list[dict[str, Any]]: ...  # the graph (Part C)
+
 
 class UploadRejected(Exception):
     def __init__(self, status: int, message: str) -> None:

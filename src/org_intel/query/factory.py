@@ -24,13 +24,14 @@ class QueryApp:
     facts: PostgresStore | None = None  # None when routing is off
 
 
-def build_query_app(settings: Settings | None = None, routing: bool | None = None) -> QueryApp:
-    """`routing` overrides config `routing.enabled` (the evaluation compares off vs on on the same data)."""
+def build_query_app(settings: Settings | None = None, routing: bool | None = None, read_cache: bool = True) -> QueryApp:
+    """`routing` overrides config `routing.enabled` (the evaluation compares off vs on on the same data).
+    `read_cache` False: every model call goes to the API (the latency run, M8); responses are still saved."""
     settings = settings or get_settings()
     config = load_client_config(settings.client_config_path)
     if routing is not None:
         config.routing.enabled = routing
-    clients = build_nvidia_clients(get_nvidia_settings())
+    clients = build_nvidia_clients(get_nvidia_settings(), read_cache=read_cache)
     store = MilvusChunkStore(settings.milvus_uri, settings.milvus_collection)
     retriever = HybridRetriever(store, clients.embedder, config.retrieval)
     answerer = Answerer(clients.llm, config.answer)

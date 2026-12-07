@@ -14,12 +14,12 @@ from typing import Any, Protocol
 
 from org_intel.clients.base import Reranker
 from org_intel.config.client_config import ClientConfig
-from org_intel.query.answerer import Answerer
+from org_intel.query.answerer import Answerer, source_blocks
 from org_intel.query.ids import find_ids
 from org_intel.query.retriever import Candidate, Retriever, allowed_levels
 from org_intel.query.rewriter import QuestionRewriter, Turn
 from org_intel.query.router import SEARCH, SQL, SUMMARY
-from org_intel.query.sql_route import SqlOutcome
+from org_intel.query.sql_route import SqlOutcome, format_rows
 from org_intel.query.trace import (ANSWERED, DECLINED, FALLBACK, PASSAGES_FOUND, RERANKED, REWRITTEN, ROUTED,
                                    UNDERSTOOD, NoTrace, TraceListener)
 
@@ -54,9 +54,14 @@ class Answer:
     debug: dict[str, Any] = field(default_factory=dict)
     route: str = SEARCH  # which route produced the answer (or the decline): sql | summary | search
     rewritten_question: str | None = None  # M8: the standalone question a follow-up became; None for a new chat
+    # M8: the exact text the model answered from (numbered passages, or the SQL rows). Used by the faithfulness
+    # judge; left out of to_dict, so the API response doesn't grow.
+    evidence: list[str] = field(default_factory=list, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data.pop("evidence")
+        return data
 
 
 @dataclass
@@ -75,6 +80,13 @@ class Found:
 def _citation(n: int, c: Candidate, snippet_chars: int = 200) -> Citation:
     body = c.text.split("\n", 1)[-1]  # drop the context line the chunker added
     return Citation(n, c.source, c.doc_no, c.version, c.page, c.title, body[:snippet_chars])
+
+
+def _sql_evidence(outcome: SqlOutcome) -> list[str]:
+    """What the SQL answer step saw: the query (its WHERE clause says what the rows are about) and the rows."""
+    if outcome.result is None:
+        return []
+    return [f"Database query:\n{outcome.sql}\n\nQuery result:\n{format_rows(outcome.result)}"]
 
 
 def _sql_citations(outcome: SqlOutcome, snippet_chars: int = 200) -> list[Citation]:
@@ -159,7 +171,8 @@ class QueryPipeline:
             outcome = self._sql.answer(question, levels, trace)
             debug.update(outcome.debug())
             if outcome.answer:
-                return Answer(question, True, outcome.answer, _sql_citations(outcome), debug=debug, route=SQL)
+                return Answer(question, True, outcome.answer, _sql_citations(outcome), debug=debug, route=SQL,
+                              evidence=_sql_evidence(outcome))
             debug["fallback"] = f"sql:{outcome.reason}"
             trace.emit(FALLBACK, from_route=SQL, reason=outcome.reason, to_route=SEARCH)
         elif route == SUMMARY:
@@ -206,7 +219,8 @@ class QueryPipeline:
             return self._decline(question, NO_CITATION, debug)
 
         citations = [_citation(n, top[n - 1]) for n in parsed.cited]
-        return Answer(question, True, parsed.text, citations, debug=debug)
+        evidence = source_blocks(top, self._config.answer.max_chunk_chars)
+        return Answer(question, True, parsed.text, citations, debug=debug, evidence=evidence)
 
     def find_candidates(self, question: str, access_level: str) -> "Found":
         """Steps 1–3: codes in the question, then retrieval (skipped when every code is unknown)."""
