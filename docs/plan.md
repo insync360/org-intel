@@ -83,12 +83,18 @@ One milestone at a time. Each ends with tests passing, `docs/explain/<M>.md` wri
 - Owner: compare each screen with `docs/design/screens/*.png` and list differences
 - Done when: the full demo flow works in the browser and matches the design
 
-## M10 — Share a test link
-- [ ] `docker-compose.prod.yml`: API + built web app (served by Caddy) + databases, one command to start
-- [ ] `./dev.ps1 share`: starts a Cloudflare Quick Tunnel to the web app, limited to the owner's email addresses (`--allowed-mail`, one-time PIN), and prints the link
-- [ ] Later: the same compose file on an Oracle Cloud Always Free VM for a link that stays up
-- Owner: install `cloudflared`; test the link from a phone
-- Done when: the demo works from another device through the link, and only allowed emails get in
+## M10 — Deploy to AWS: a test link others can use
+Target: one EC2 instance running the same docker-compose stack (API + web app + Milvus + Postgres + Neo4j), HTTPS, login required. Models stay on build.nvidia.com.
+- [ ] `docker-compose.prod.yml`: API, built web app served by Caddy (automatic HTTPS), databases with persistent volumes, restart policies, no database ports exposed to the internet
+- [ ] Images must run on ARM (Graviton). If one doesn't, say so and fall back to an x86 instance type
+- [ ] Login in front of everything (app login with users from `.env`, or Caddy basic auth as a first step); every API call needs it
+- [ ] `deploy/README.md`: step-by-step owner guide (launch instance, security group, Elastic IP, DNS, first deploy, update, stop/start to save money, backups)
+- [ ] `scripts/deploy.sh`: from the laptop, over SSH: pull the latest `main` on the server, build, `docker compose up -d`, run the health check, print the URL
+- [ ] On first deploy: load the sample documents and run `./dev.ps1 eval` on the server so the Proof screen has data
+- [ ] Optional later: GitHub Actions deploys on every push to `main`
+- Owner: AWS console steps from `deploy/README.md` (instance, Elastic IP, security group 22 from your IP only, 80/443 open; a domain or subdomain pointing at the Elastic IP); put the production `.env` on the server, never in git; set an AWS budget alert
+- Done when: someone on another network opens the HTTPS link, logs in, asks a question, sees the route, uploads a PDF and finds it in the register
+- Fallback for a quick look from the laptop: Cloudflare Quick Tunnel with `--allowed-mail`
 
 ## M11 — Answer completeness (judged on fresh questions)
 - [ ] Answers include the conditions, limits, dates and revision the question implies (Q01, Q03, Q28, Q31, Q35), and SQL answers name the contrasting rows (Q18, Q27)
