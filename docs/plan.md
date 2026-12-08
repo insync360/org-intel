@@ -104,7 +104,7 @@ Target: one EC2 instance running the same docker-compose stack (API + web app + 
 - [ ] Judge the change on new questions, not the ones used to tune it
 
 ## M12 — A proper application: accounts, saved chats, smarter replies, knowledge management
-User stories: `docs/user-stories.md`. Explained in `docs/explain/M12.md`.
+User stories: `docs/user-stories.md`. Approved plan: `docs/M12-plan.md`. Explained in `docs/explain/M12.md`.
 - [x] In-app sign-in (users + sessions in Postgres schema `app`, bcrypt, lockout); the role decides what each person sees, on the server; admins "view as" a lower level; Admin page for people
 - [x] Saved chats: sidebar (new, switch, rename, delete), `/c/<id>` URLs, history from the database, Stop, Copy, 👍/👎
 - [x] General replies ("hi", "what can you do") without a search; closest passages on a decline; suggested follow-ups; admin lists of 👎 and unanswered questions
