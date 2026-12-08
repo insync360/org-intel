@@ -97,3 +97,19 @@ copy .env.example .env      # then fill in the NVIDIA key and passwords
 ./dev.ps1 ingest                  # ~7 min first time (summaries + facts + embeddings)
 ```
 Then open Claude Code in the folder and say: "Read docs/HANDOFF.md." and name the next milestone.
+
+## Working on two laptops
+Since 2026-12-08 development continues on laptop 2 (laptop 1 is unavailable). Both push to the same GitHub `main`.
+- **`git pull` before you start, `git push` when you stop.** Never work on both laptops at the same time.
+- **Secrets never go through git:** `.env`, `.env.prod`, `.env.logins` and the `.pem` key move by hand (USB or a
+  password manager), or are made new.
+- **Each laptop has its own local secrets.** Laptop 2's `.env` was generated with random local database passwords and
+  `API_KEY`; its admin account was made with `./dev.ps1 users add <name> --role Administrator` (the `LOGIN_*_HASH`
+  lines stay empty, so no password sits in a file).
+- **Deploying waits** until server access is back on this laptop: the `.pem` key and `.env.prod`, plus `DEPLOY_*` in
+  `.env`. Until then, M12's last box (deploy and check on the server) stays open.
+- **Port clash on laptop 2:** native Windows Postgres services already use 5432 (and 5433), so the app reached them
+  instead of Docker's Postgres ("password authentication failed"). Fix: `POSTGRES_PORT=15432` in `.env`; docker-compose
+  and the app both read it.
+- **Cache:** `data/cache` is not in git. A fresh laptop makes every ingest and eval call new (and LLM-made facts and
+  summaries can come out slightly different), so compare scorecards with that in mind.
