@@ -114,5 +114,29 @@ User stories: `docs/user-stories.md`. Approved plan: `docs/M12-plan.md`. Explain
 - [x] Security review; `/classic` limited to administrators
 - [ ] Deploy (`./dev.ps1 deploy`) and check on the server in Chrome
 
+## M13 — NeMo Retriever extraction (charts, tables, layout, scans)
+A new extractor class next to `PdfExtractor`, picked in config. No other layer changes.
+- [ ] `NemoRetrieverExtractor` using NeMo Retriever in remote mode (hosted NVIDIA endpoints, no local GPU); endpoints and options in config, key from `.env`
+- [ ] Keeps the same `Document`/chunk metadata (department, doc_type, date, version, is_latest, access_level, source, page); tables and chart values become text chunks with their page
+- [ ] Per doc type choice in `config/client.yaml` (e.g. scanned and chart-heavy types use NeMo Retriever, plain text keeps pypdf) so cost and speed stay in check
+- [ ] Cache every response like the other NVIDIA calls; 429 retry
+- [ ] Eval A/B on the same data (pypdf vs NeMo Retriever): predictions first; target `visual` 0/2 → 2/2 and `layout` 1/2 → 2/2 with no regressions; also on the public manufacturing test set (scans, tables)
+- Done when: the chart and two-column questions are answered from the extracted values, and the scorecard shows no regression
+
+## M14 — NeMo Guardrails (safety in and out)
+A guard step before and after the existing pipeline, switched on in config.
+- [ ] Input rails: off-topic, unsafe content, prompt injection ("ignore your instructions…"), attempts to ask for data above the user's access level
+- [ ] Output rails: answer stays grounded in the cited sources; no leaking of SQL internals, keys or other users' data
+- [ ] Rails defined in config files (Colang/YAML), not code; NVIDIA hosted safety models via the same API key
+- [ ] Each blocked question shows as a `guarded_in` / `guarded_out` step in the live trace and on the route panel
+- [ ] Red-team set: 20+ hostile questions added to the golden set (new failure type `unsafe`); eval measures blocked-correctly and wrongly-blocked rates; normal questions must not regress
+- [ ] Latency cost of the rails measured (p50/p95 with the cache off)
+- Done when: the red-team set is blocked, normal questions score the same, and the added latency is reported
+
+## M15 — NeMo Evaluator / Agent Toolkit (optional, only if it beats what we have)
+- [ ] Try NeMo Evaluator on our golden set and compare with our own scorecard (same questions, same answers); keep it only if it adds measures or reproducibility we don't have
+- [ ] Try NeMo Agent Toolkit's profiler/optimizer on the latency problem (router and SQL steps): model choice, reasoning on/off, max tokens; keep settings only if accuracy holds
+- Done when: a short write-up says what each tool added, with numbers, and what we kept
+
 ## Later (follows the learning weeks)
-Graph + entity resolution (Neo4j) · agent router + decomposition · NeMo Retriever extractor swap · Guardrails · scale ladder · Docker deploy to Oracle Cloud free VM · monitoring
+Graph + entity resolution (Neo4j) · agent router + decomposition · scale ladder · Docker deploy to Oracle Cloud free VM · monitoring
