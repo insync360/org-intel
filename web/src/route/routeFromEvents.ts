@@ -30,6 +30,7 @@ const DECLINE_REASONS: Record<string, string> = {
   low_score: 'nothing relevant you can see',
   no_candidates: 'nothing you can see matched',
   llm_not_found: 'the closest passages do not say',
+  llm_no_reply: 'the model gave no answer (out of room)',
   no_citation: 'the answer named no source, so it was not trusted',
   unknown_id: 'no document has that code',
 }

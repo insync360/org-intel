@@ -90,8 +90,10 @@ retrieval:
 
 answer:
   temperature: 0
-  max_tokens: 2048       # includes the model's hidden reasoning tokens, so keep headroom
+  max_tokens: 3072       # includes the model's hidden reasoning tokens, so keep headroom (M12.1: was 2048)
   max_chunk_chars: 2000  # each source is cut to this length in the prompt
+  retry_max_tokens: 2048 # M12.1: reasoning used the whole budget and left no answer: ask once more...
+  retry_options: { chat_template_kwargs: { enable_thinking: false } }  # ...with reasoning off
 
 enrichment:              # M6: once per document at ingestion
   model: llm                      # llm | llm_light

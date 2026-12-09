@@ -14,6 +14,7 @@ DECLINE_MEANING = {
     "no_candidates": "nothing you are allowed to see matches the question",
     "low_score": "no passage you are allowed to see is close enough to the question",
     "llm_not_found": "the best passages were read, but they don't contain the answer",
+    "llm_no_reply": "the model ran out of room before it wrote an answer",
     "no_citation": "an answer was written but could not be traced to a source, so it is not shown",
 }
 

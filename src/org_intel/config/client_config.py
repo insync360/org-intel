@@ -98,6 +98,10 @@ class AnswerConfig(_Strict):
     temperature: float = Field(ge=0)
     max_tokens: int = Field(gt=0)
     max_chunk_chars: int = Field(gt=0)
+    # M12.1: the hidden reasoning can use the whole budget and leave no answer text. Then ask once more with this
+    # budget and these options (reasoning off). None = no retry.
+    retry_max_tokens: int | None = Field(default=None, gt=0)
+    retry_options: dict[str, Any] = {}
 
 
 class EnrichmentConfig(_Strict):

@@ -83,14 +83,23 @@ export function recordRows(turn: Turn): [string, string][] {
   ]
 }
 
+/** The red headline of a declined answer. M12.1: only an access-level decline mentions access. */
+export function declineHeadline(answer: Answer): string {
+  if (answer.declined_reason === 'llm_no_reply') return 'No answer this time'
+  if (['llm_not_found', 'no_citation', 'unknown_id'].includes(answer.declined_reason ?? '')) return 'Not found in the documents'
+  return 'Not found in the documents you can access'
+}
+
 /** Why an answer was declined, in words a user can act on. */
 export function declineText(answer: Answer): string {
   switch (answer.declined_reason) {
     case 'unknown_id':
       return 'No document mentions that code. Check the part or document number.'
+    case 'llm_no_reply':
+      return 'The model ran out of room before it wrote the answer. Ask again, or ask one thing at a time.'
     case 'llm_not_found':
     case 'no_citation':
-      return 'The closest passages you can see do not answer this, so no answer was made up.'
+      return 'The closest passages do not answer this, so no answer was made up.'
     default:
       return 'Nothing you can see answers this. Access rules are enforced by the database itself, so no wording of the question can get around them.'
   }

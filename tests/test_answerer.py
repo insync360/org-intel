@@ -62,3 +62,31 @@ def test_answerer_passes_config_to_the_llm() -> None:
     parsed = Answerer(llm, AnswerConfig(temperature=0, max_tokens=123, max_chunk_chars=100)).answer("q", [_cand("t")])
     assert parsed.cited == [1]
     assert llm.options == {"temperature": 0, "max_tokens": 123}
+
+
+class OutOfRoomLLM:
+    """The first call spends the whole budget on hidden reasoning (no answer text), like the real model did."""
+
+    def __init__(self, second: str) -> None:
+        self.calls: list[dict] = []
+        self.second = second
+
+    def chat(self, messages: list[Message], **options: object) -> str:
+        self.calls.append(options)
+        return "" if len(self.calls) == 1 else self.second
+
+
+def test_an_empty_reply_is_asked_again_with_reasoning_off() -> None:
+    llm = OutOfRoomLLM("Two 10-32 x 3/8 SHCS [1]")
+    config = AnswerConfig(temperature=0, max_tokens=3072, max_chunk_chars=100, retry_max_tokens=2048,
+                          retry_options={"chat_template_kwargs": {"enable_thinking": False}})
+    parsed = Answerer(llm, config).answer("q", [_cand("t")])
+    assert parsed.cited == [1] and not parsed.not_found
+    assert llm.calls[1] == {"temperature": 0, "max_tokens": 2048, "chat_template_kwargs": {"enable_thinking": False}}
+
+
+def test_still_empty_is_not_a_real_not_found() -> None:
+    parsed = Answerer(OutOfRoomLLM(""), AnswerConfig(temperature=0, max_tokens=10, max_chunk_chars=100,
+                                                     retry_max_tokens=10)).answer("q", [_cand("t")])
+    assert parsed.not_found and parsed.empty
+    assert not parse_answer("NOT_FOUND", 1).empty

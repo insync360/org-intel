@@ -8,7 +8,7 @@ import { routeFromEvents } from '../../route/routeFromEvents'
 import { RoutePanel } from '../../route/RoutePanel'
 import { Frame } from '../../shell/Frame'
 import {
-  blocks, copyText, declineText, fileUrl, inlineParts, recordRows, sourceCards, suggestionsOf, turnsFromChat,
+  blocks, copyText, declineHeadline, declineText, fileUrl, inlineParts, recordRows, sourceCards, suggestionsOf, turnsFromChat,
   withCitationMarks, type Turn,
 } from './askModel'
 import { ChatSidebar } from './ChatSidebar'
@@ -274,7 +274,7 @@ function TurnView({ turn, first, shown, latest, onShow, onRate, onSuggest, onRet
             <path d="M20 12l-8 8-9-9V3h8l9 9z" /><circle cx="7.5" cy="7.5" r="1.5" />
           </svg>
           <div className="answer-body">
-            <strong className="red">Not found in the documents you can access</strong>
+            <strong className="red">{declineHeadline(a)}</strong>
             <p>{declineText(a)}</p>
             {a.related && a.related.length > 0 && <Related passages={a.related} level={turn.level} />}
           </div>

@@ -17,6 +17,7 @@ const REASONS: Record<string, string> = {
   low_score: 'nothing close enough',
   no_candidates: 'no passages',
   llm_not_found: 'the passages did not say',
+  llm_no_reply: 'the model gave no answer',
   no_citation: 'answer without a source',
   unknown_id: 'unknown code',
 }

@@ -30,6 +30,7 @@ UNKNOWN_ID = "unknown_id"  # the question names a code that appears in no docume
 NO_CANDIDATES = "no_candidates"  # nothing the user may see matched at all
 LOW_SCORE = "low_score"  # best rerank score below decline_threshold
 LLM_NOT_FOUND = "llm_not_found"  # the LLM read the sources and found no answer
+LLM_NO_REPLY = "llm_no_reply"  # M12.1: the LLM gave no answer text at all (out of room), even after the retry
 NO_CITATION = "no_citation"  # the LLM answered but cited nothing valid: not trusted
 
 
@@ -240,7 +241,8 @@ class QueryPipeline:
         if parsed.invalid:
             debug["invalid_citations"] = parsed.invalid
         if parsed.not_found:
-            return self._with_related(self._decline(question, LLM_NOT_FOUND, debug), top)
+            reason = LLM_NO_REPLY if parsed.empty else LLM_NOT_FOUND
+            return self._with_related(self._decline(question, reason, debug), top)
         if not parsed.cited:
             debug["uncited_answer"] = parsed.text
             return self._with_related(self._decline(question, NO_CITATION, debug), top)

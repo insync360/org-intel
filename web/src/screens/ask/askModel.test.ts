@@ -80,3 +80,14 @@ describe('askModel', () => {
     expect(declineText({ ...answer, found: false, declined_reason: 'low_score' })).toMatch(/Access rules/)
   })
 })
+
+describe('M12.1: a decline says what really happened', () => {
+  it('does not blame access when the passages were read', async () => {
+    const { declineHeadline, declineText } = await import('./askModel')
+    const a = (reason: string) => ({ declined_reason: reason }) as unknown as Parameters<typeof declineHeadline>[0]
+    expect(declineHeadline(a('llm_not_found'))).toBe('Not found in the documents')
+    expect(declineHeadline(a('llm_no_reply'))).toBe('No answer this time')
+    expect(declineText(a('llm_no_reply'))).toMatch(/ran out of room/)
+    expect(declineHeadline(a('low_score'))).toBe('Not found in the documents you can access')
+  })
+})

@@ -27,6 +27,7 @@ class ParsedAnswer:
     not_found: bool
     cited: list[int] = field(default_factory=list)  # valid source numbers, in order of first use
     invalid: list[int] = field(default_factory=list)  # numbers that point to no source
+    empty: bool = False  # M12.1: no answer text at all (the reasoning used the whole budget): not a real "not found"
 
 
 def source_label(c: Candidate) -> str:
@@ -48,7 +49,9 @@ def build_messages(question: str, sources: list[Candidate], max_chunk_chars: int
 def parse_answer(raw: str, n_sources: int) -> ParsedAnswer:
     """Strip hidden reasoning, detect NOT_FOUND, and check every [n] points to a real source."""
     text = _THINK.sub("", raw).strip()
-    if not text or text.strip(" .") == NOT_FOUND or text.startswith(NOT_FOUND):
+    if not text:
+        return ParsedAnswer(text="", not_found=True, empty=True)
+    if text.strip(" .") == NOT_FOUND or text.startswith(NOT_FOUND):
         return ParsedAnswer(text=text, not_found=True)
     numbers = [int(n) for n in _CITATION.findall(text)]
     valid = list(dict.fromkeys(n for n in numbers if 1 <= n <= n_sources))
@@ -66,4 +69,9 @@ class Answerer:
     def answer(self, question: str, sources: list[Candidate]) -> ParsedAnswer:
         messages = build_messages(question, sources, self._config.max_chunk_chars)
         raw = self._llm.chat(messages, temperature=self._config.temperature, max_tokens=self._config.max_tokens)
-        return parse_answer(raw, len(sources))
+        parsed = parse_answer(raw, len(sources))
+        if parsed.empty and self._config.retry_max_tokens:  # M12.1: out of room before the answer: once more
+            raw = self._llm.chat(messages, temperature=self._config.temperature,
+                                 max_tokens=self._config.retry_max_tokens, **self._config.retry_options)
+            parsed = parse_answer(raw, len(sources))
+        return parsed
