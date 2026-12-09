@@ -39,6 +39,7 @@ from org_intel.query.retriever import UnknownAccessLevelError, allowed_levels
 from org_intel.query.rewriter import Turn
 from org_intel.query.trace import ERROR, CallbackTrace, TraceEvent
 from org_intel.stores.health import HealthCheck, default_checks
+LINKS_TABLE = "doc_links"  # M12.1: stores/postgres_store.py (not imported here: it pulls psycopg in)
 
 
 @asynccontextmanager
@@ -347,10 +348,12 @@ def document_file(source: str, access_level: str | None = Query(default=None), c
 @protected.get("/graph")
 def graph(access_level: str | None = None, caller: Caller = Depends(current_caller),
           config: ClientConfig = Depends(get_config), store=Depends(get_document_store)) -> dict:
-    """Machines -> parts -> components -> suppliers -> contracts, from the fact tables the caller may see."""
+    """Machines -> parts -> components -> suppliers -> contracts, from the fact tables the caller may see, plus
+    (M12.1) the entities and links the model found in any document."""
     levels, g = _levels(caller, access_level, config), config.graph
+    links = store.fact_rows(LINKS_TABLE, levels) if g.extraction.enabled else []  # M12.1: any document's links
     return build_graph(store.fact_rows(g.defects.table, levels), store.fact_rows(g.components.table, levels),
-                       store.fact_rows(g.contracts.table, levels), g)
+                       store.fact_rows(g.contracts.table, levels), g, links)
 
 
 # --- M8: proof (the committed evaluation results) -----------------------------------------------------

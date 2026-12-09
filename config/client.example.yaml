@@ -156,6 +156,16 @@ graph:                   # M8: GET /graph, built from the fact tables (a later N
     supplies: supplies
     details: [country, end_date, has_renewal_clause, has_warranty_clause, warranty_months]
   min_match_word: 4               # a component-name word at least this long must appear in the contract's scope
+  max_nodes: 150                  # M12.1: only the best-linked entities are drawn, so a big library stays readable
+  extraction:                     # M12.1: the model lists entities and links of ANY document at ingestion (doc_links)
+    enabled: true
+    model: llm_light
+    entity_types: [machine, part, component, supplier, material, tool, procedure, standard, system]
+    max_chars: 12000              # text read per document, spread over it (summary-and-sample, not every passage)
+    window_chars: 6000            # one model call per window: 2 calls for a long document
+    max_links: 30                 # per window
+    max_tokens: 1500
+    request_options: { chat_template_kwargs: { enable_thinking: false } }
 
 ui:                      # M7: the demo web page (./dev.ps1 ui); it calls POST /ask on API_URL
   title: "org-intel: ask the company documents"

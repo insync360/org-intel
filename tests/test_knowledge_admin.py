@@ -20,6 +20,7 @@ class FakeOps:
         self.stored = {"SOP-1.pdf": "SOP-1", "UP-1.pdf": "UP-1"}
         self.calls: list[str] = []
         self.unlabelled: set[str] = set()
+        self.unlinked: set[str] = set()
 
     def clear(self) -> None:
         self.calls.append("clear")
@@ -45,6 +46,13 @@ class FakeOps:
 
     def sources_without_level(self) -> list[str]:
         return sorted(self.unlabelled)
+
+    def sources_without_links(self) -> list[str]:
+        return sorted(self.unlinked)
+
+    def fill_links(self, path: Path) -> int:
+        self.unlinked.discard(path.name)
+        return 7
 
 
 @pytest.fixture
@@ -172,3 +180,15 @@ def test_uploads_that_never_finished_are_queued_again_at_startup(setup) -> None:
     uploads = runner.list(kind="upload")
     assert [j["file"] for j in uploads] == ["MFG-008.pdf"]  # UP-1.pdf is stored, so it is left alone
     assert runner.list(kind="task")[0]["result"]["requeued"] == ["MFG-008.pdf"]
+
+
+def test_documents_stored_before_the_graph_step_get_their_links_at_startup(setup) -> None:
+    ops, settings, runner = setup
+    (settings.upload_dir / "MFG-005.pdf").write_bytes(b"%PDF-1.4")
+    ops.unlinked = {"UP-1.pdf", "MFG-005.pdf", "GONE.pdf"}
+    knowledge.queue_relabel(ops, settings, runner)
+    for _ in range(4):
+        runner.wait()
+    graph = [j for j in runner.list(kind="task") if j["file"] == knowledge.GRAPH_NAME]
+    assert graph and graph[0]["result"] == {"documents": 2, "links": 14, "missing": ["GONE.pdf"]}
+    assert ops.unlinked == {"GONE.pdf"}

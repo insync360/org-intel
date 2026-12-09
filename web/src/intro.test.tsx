@@ -31,3 +31,11 @@ describe('M12.1: the subtitle follows the documents', () => {
     expect(await screen.findByText('No documents yet')).toBeInTheDocument()
   })
 })
+
+describe('M12.1: an empty graph explains itself', () => {
+  it('says how the graph gets built', async () => {
+    const { GraphView } = await import('./graph/GraphView')
+    render(<GraphView graph={{ nodes: [], links: [], counts: { nodes: 0, links: 0, by_type: {} }, built_from: 'postgres' }} />)
+    expect(screen.getByText(/No entities yet/)).toBeInTheDocument()
+  })
+})

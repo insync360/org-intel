@@ -25,6 +25,7 @@ from org_intel.ingestion.structured import Extraction
 from org_intel.stores.milvus_store import ChunkStore
 from org_intel.stores.postgres_store import StructuredStore
 from org_intel.clients.http import ModelApiError
+from org_intel.ingestion.graph_links import GraphLinkExtractor
 
 SUMMARY_CHUNK_INDEX = -1  # the summary chunk of a document; normal chunks are 0, 1, 2 ...
 
@@ -91,6 +92,7 @@ class Enrichment:
     store: StructuredStore
     extractor: FactExtractor
     summarizer: DocSummarizer | None = None  # None = no summaries
+    graph: GraphLinkExtractor | None = None  # M12.1: entities and links of any document; None = graph from facts only
 
 
 @dataclass
@@ -180,11 +182,18 @@ def _ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: 
 
     structured = config.doc_types[doc.doc_type].structured
     extraction = Extraction("", [])
-    if enrichment and structured:
-        report.start("facts", f"writing the {structured.table} table")
-        extraction = enrichment.extractor.extract(doc, structured)
-        dropped = f"; {len(extraction.dropped)} values refused by the checks" if extraction.dropped else ""
-        report.done("facts", f"{len(extraction.rows)} {structured.table} rows{dropped}")
+    links: list[dict[str, str]] = []
+    if enrichment and (structured or enrichment.graph):
+        report.start("facts", f"writing the {structured.table} table" if structured else "finding the entities and links")
+        done = []
+        if structured:
+            extraction = enrichment.extractor.extract(doc, structured)
+            dropped = f"; {len(extraction.dropped)} values refused by the checks" if extraction.dropped else ""
+            done.append(f"{len(extraction.rows)} {structured.table} rows{dropped}")
+        if enrichment.graph:
+            links, skipped = enrichment.graph.extract(doc)
+            done.append(f"{len(links)} graph links" + (f" ({skipped} text window(s) skipped)" if skipped else ""))
+        report.done("facts", "; ".join(done))
     else:
         report.skip(["facts"], "no fact table for this document type" if enrichment else "enrichment off")
 
@@ -218,7 +227,8 @@ def _ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: 
     report.start("store")
     store.replace_document(doc.source, chunks, vectors)
     if enrichment:  # Postgres last: its hash means "this file is complete in both stores"
-        enrichment.store.replace_document(doc, summary, structured.table if structured else None, extraction.rows)
+        enrichment.store.replace_document(doc, summary, structured.table if structured else None, extraction.rows,
+                                          links=links)
     where = "search index and facts database" if enrichment else "search index"
     report.done("store", f"{len(chunks)} passages in the {where}")
     return FileResult(doc.source, doc.doc_type, INGESTED, len(chunks), doc.doc_no, len(extraction.rows),

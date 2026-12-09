@@ -17,6 +17,7 @@ from org_intel.config.client_config import GraphConfig
 
 MACHINE, PART, COMPONENT, SUPPLIER, CONTRACT = "machine", "part", "component", "supplier", "contract"
 HAS_DEFECTS_ON, USES, SUPPLIED_BY, UNDER_CONTRACT = "has_defects_on", "uses", "supplied_by", "under_contract"
+RELATED = "related"  # M12.1: a link the model found in a document; its words are in props["relations"]
 NODE_TYPES = (MACHINE, PART, COMPONENT, SUPPLIER, CONTRACT)
 
 # How a component was matched to a contract's supplier (shown on the link, so the page can explain it)
@@ -79,17 +80,26 @@ class Graph:
             link.sources.add(origin)
         return link
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, max_nodes: int | None = None) -> dict[str, Any]:
+        """`max_nodes`: keep only the best-linked entities (and the links between them), so a big library stays
+        readable."""
         degree = Counter([lk.source for lk in self.links.values()] + [lk.target for lk in self.links.values()])
         order = {t: i for i, t in enumerate(NODE_TYPES)}
-        nodes = sorted(self.nodes.values(), key=lambda n: (order.get(n.type, 99), n.label))
+        nodes = list(self.nodes.values())
+        if max_nodes is not None and len(nodes) > max_nodes:
+            nodes = sorted(nodes, key=lambda n: (-degree[n.id], n.label))[:max_nodes]
+        kept = {n.id for n in nodes}
+        links = [lk for lk in self.links.values() if lk.source in kept and lk.target in kept]
+        degree = Counter([lk.source for lk in links] + [lk.target for lk in links])
+        nodes = sorted(nodes, key=lambda n: (order.get(n.type, len(order)), n.type, n.label))
         return {
             "nodes": [{"id": n.id, "type": n.type, "label": n.label, "links": degree[n.id], "props": _plain(n.props),
                        "sources": sorted(n.sources)} for n in nodes],
             "links": [{"source": lk.source, "target": lk.target, "type": lk.type, "props": _plain(lk.props),
-                       "sources": sorted(lk.sources)} for lk in self.links.values()],
-            "counts": {"nodes": len(nodes), "links": len(self.links),
-                       "by_type": {t: sum(1 for n in nodes if n.type == t) for t in NODE_TYPES}},
+                       "sources": sorted(lk.sources)} for lk in links],
+            "counts": {"nodes": len(nodes), "links": len(links),
+                       "by_type": {t: 0 for t in NODE_TYPES} | dict(Counter(n.type for n in nodes)),
+                       "found": len(self.nodes)},  # before max_nodes
             "built_from": "postgres",
         }
 
@@ -98,6 +108,8 @@ def _plain(value: Any) -> Any:
     """JSON-friendly: dates and decimals become strings or numbers."""
     if isinstance(value, dict):
         return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
     if isinstance(value, (bool, int, float, str)) or value is None:
         return value
     if isinstance(value, Decimal):
@@ -106,11 +118,28 @@ def _plain(value: Any) -> Any:
 
 
 def build_graph(defects: list[dict[str, Any]], components: list[dict[str, Any]], contracts: list[dict[str, Any]],
-                cfg: GraphConfig) -> dict[str, Any]:
+                cfg: GraphConfig, links: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     g = Graph()
     _add_defects(g, defects, cfg)
     _add_components_and_suppliers(g, components, contracts, cfg)
-    return g.to_dict()
+    _add_document_links(g, links or [])
+    return g.to_dict(cfg.max_nodes)
+
+
+def _add_document_links(g: Graph, rows: list[dict[str, Any]]) -> None:
+    """M12.1: links the model found in any document. An entity with the same type and name as a fact-table one
+    ("machine CNC-07") becomes the same node, so the two kinds of graph join up."""
+    for row in rows:
+        if not all(row.get(c) for c in ("from_name", "from_type", "to_name", "to_type")):
+            continue
+        a = g.node(row["from_type"], row["from_name"], row["source"])
+        b = g.node(row["to_type"], row["to_name"], row["source"])
+        if a == b:
+            continue
+        link = g.link(a, b, RELATED, row["source"])
+        relations = link.props.setdefault("relations", [])
+        if row.get("relation") and row["relation"] not in relations:
+            relations.append(row["relation"])
 
 
 def _add_defects(g: Graph, rows: list[dict[str, Any]], cfg: GraphConfig) -> None:

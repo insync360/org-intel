@@ -185,7 +185,7 @@ class FakeFacts:
     def file_hash_of(self, source: str) -> str | None:
         return self.docs.get(source, {}).get("hash")
 
-    def replace_document(self, doc, summary, table, rows) -> None:
+    def replace_document(self, doc, summary, table, rows, links=None) -> None:
         self.docs[doc.source] = {"hash": doc.file_hash, "summary": summary, "table": table, "rows": rows}
 
     def set_latest(self, doc_no: str, latest_source: str) -> int:

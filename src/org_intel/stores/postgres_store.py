@@ -19,9 +19,11 @@ from psycopg.conninfo import make_conninfo
 
 from org_intel.config.client_config import METADATA_COLUMNS, ClientConfig, StructuredConfig
 from org_intel.config.settings import Settings
+from org_intel.ingestion.graph_links import LINK_COLUMNS
 from org_intel.ingestion.models import Document
 
 DOCUMENTS_TABLE = "documents"
+LINKS_TABLE = "doc_links"  # M12.1: entities and links the model found in any document (the graph)
 _SQL_TYPES = {"text": "text", "int": "bigint", "bool": "boolean", "month": "text", "date": "date"}
 _METADATA_SQL = {"is_latest": "boolean"}  # every other metadata column is text
 # Settings the RLS policy reads; set per transaction by run_readonly()
@@ -46,7 +48,8 @@ class SetupNeededError(RuntimeError):
 class StructuredStore(Protocol):
     def ensure_schema(self) -> None: ...
     def file_hash_of(self, source: str) -> str | None: ...
-    def replace_document(self, doc: Document, summary: str, table: str | None, rows: list[dict[str, Any]]) -> None: ...
+    def replace_document(self, doc: Document, summary: str, table: str | None, rows: list[dict[str, Any]],
+                         links: list[dict[str, Any]] | None = None) -> None: ...
     def set_latest(self, doc_no: str, latest_source: str) -> int: ...
     def delete_document(self, source: str) -> None: ...
     def count(self, table: str) -> int: ...
@@ -67,6 +70,7 @@ class PostgresStore:
             conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(self._id(self._schema)))
             self._create_reader(conn)  # before the tables: their policies name the role
             self._create_table(conn, DOCUMENTS_TABLE, {"title": "text", "file_hash": "text", "summary": "text"})
+            self._create_table(conn, LINKS_TABLE, {c: "text" for c in LINK_COLUMNS})
             for name, cfg in self._tables.items():
                 self._create_table(conn, name, {c: _SQL_TYPES[col.type] for c, col in cfg.columns.items()})
             conn.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA {} TO {}").format(
@@ -118,16 +122,43 @@ class PostgresStore:
                                (source,)).fetchone()
         return row[0] if row else None
 
-    def replace_document(self, doc: Document, summary: str, table: str | None, rows: list[dict[str, Any]]) -> None:
-        """Delete everything stored for this file, then write its document row and its fact rows (one transaction)."""
+    def replace_document(self, doc: Document, summary: str, table: str | None, rows: list[dict[str, Any]],
+                         links: list[dict[str, Any]] | None = None) -> None:
+        """Delete everything stored for this file, then write its document row, its fact rows and its graph links
+        (one transaction)."""
         meta = _metadata(doc)
         with self._connect() as conn:
-            for name in [DOCUMENTS_TABLE, *self._tables]:
+            for name in [DOCUMENTS_TABLE, LINKS_TABLE, *self._tables]:
                 conn.execute(sql.SQL("DELETE FROM {} WHERE source = %s").format(self._table(name)), (doc.source,))
             self._insert(conn, DOCUMENTS_TABLE, [meta | {"title": doc.title, "file_hash": doc.file_hash, "summary": summary}])
             if table and rows:
                 columns = list(self._tables[table].columns)
                 self._insert(conn, table, [meta | {c: row.get(c) for c in columns} for row in rows])
+            if links:
+                self._insert(conn, LINKS_TABLE, [meta | {c: link.get(c) for c in LINK_COLUMNS} for link in links])
+
+    def replace_links(self, source: str, links: list[dict[str, Any]]) -> int:
+        """M12.1: write the graph links of a file already stored (the backfill), with its document row's metadata."""
+        columns = list(METADATA_COLUMNS)
+        with self._connect() as conn:
+            row = conn.execute(sql.SQL("SELECT {} FROM {} WHERE source = %s").format(
+                sql.SQL(", ").join(map(sql.Identifier, columns)), self._table(DOCUMENTS_TABLE)), (source,)).fetchone()
+            if row is None:
+                return 0
+            meta = dict(zip(columns, row))
+            conn.execute(sql.SQL("DELETE FROM {} WHERE source = %s").format(self._table(LINKS_TABLE)), (source,))
+            if links:
+                self._insert(conn, LINKS_TABLE, [meta | {c: link.get(c) for c in LINK_COLUMNS} for link in links])
+        return len(links)
+
+    def sources_without_links(self) -> list[str]:
+        """M12.1: latest documents with no graph links yet (stored before the graph step existed). As the owner."""
+        with self._connect() as conn:
+            rows = conn.execute(sql.SQL(
+                "SELECT d.source FROM {} d WHERE d.is_latest AND NOT EXISTS "
+                "(SELECT 1 FROM {} l WHERE l.source = d.source) ORDER BY d.source").format(
+                self._table(DOCUMENTS_TABLE), self._table(LINKS_TABLE))).fetchall()
+        return [r[0] for r in rows]
 
     def sources_without_level(self, access_levels: list[str]) -> list[str]:
         """M12.1: files stored with no access level, or one the rules don't know. Nobody can see them (the reader role
@@ -140,7 +171,7 @@ class PostgresStore:
     def delete_document(self, source: str) -> None:
         """Remove one file's document row and fact rows (scripts/remove_document.py; tests clean up with this)."""
         with self._connect() as conn:
-            for name in [DOCUMENTS_TABLE, *self._tables]:
+            for name in [DOCUMENTS_TABLE, LINKS_TABLE, *self._tables]:
                 conn.execute(sql.SQL("DELETE FROM {} WHERE source = %s").format(self._table(name)), (source,))
 
     def _insert(self, conn: psycopg.Connection, table: str, rows: list[dict[str, Any]]) -> None:
@@ -155,7 +186,7 @@ class PostgresStore:
         """Flag `latest_source` as the latest revision of doc_no, the others not. Returns rows changed."""
         changed = 0
         with self._connect() as conn:
-            for name in [DOCUMENTS_TABLE, *self._tables]:
+            for name in [DOCUMENTS_TABLE, LINKS_TABLE, *self._tables]:
                 cur = conn.execute(sql.SQL(
                     "UPDATE {} SET is_latest = (source = %s) WHERE doc_no = %s AND is_latest IS DISTINCT FROM (source = %s)"
                 ).format(self._table(name)), (latest_source, doc_no, latest_source))
@@ -252,11 +283,16 @@ class PostgresStore:
 
     def fact_rows(self, table: str, access_levels: list[str]) -> list[dict[str, Any]]:
         """Every row of one fact table the caller may see, latest revisions only (the graph, M8). Reader role."""
-        if table not in self._tables:
+        if table not in self._tables and table != LINKS_TABLE:
             raise ValueError(f"unknown fact table '{table}'")
         with self._connect(read_only=True) as conn, conn.cursor() as cur:
             self._enter_reader(cur, access_levels, latest_only=True, timeout_ms=5000)
-            cur.execute(sql.SQL("SELECT * FROM {} ORDER BY source").format(sql.Identifier(table)))
+            try:
+                cur.execute(sql.SQL("SELECT * FROM {} ORDER BY source").format(sql.Identifier(table)))
+            except psycopg.errors.UndefinedTable:
+                if table != LINKS_TABLE:
+                    raise
+                return []  # M12.1: no document read since the graph step was added
             names = [d.name for d in cur.description]
             return [dict(zip(names, row)) for row in cur.fetchall()]
 

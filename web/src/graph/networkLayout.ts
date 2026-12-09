@@ -1,5 +1,5 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationNodeDatum } from 'd3-force'
-import { COLUMNS, type Graph, type GraphNode } from './graphModel'
+import { columnsOf, type Graph, type GraphNode } from './graphModel'
 
 export type Placed = GraphNode & { x: number; y: number; r: number }
 export type NetworkLayout = { nodes: Placed[]; byId: Map<string, Placed>; width: number; height: number }
@@ -15,10 +15,11 @@ export const radius = (links: number) => 7 + 4 * Math.sqrt(links)
  */
 export function layoutNetwork(graph: Graph, width: number, height: number): NetworkLayout {
   const pad = 60
-  const colX = (c: number) => pad + ((width - 2 * pad) * c) / (COLUMNS.length - 1)
+  const columns = columnsOf(graph)
+  const colX = (c: number) => pad + ((width - 2 * pad) * c) / Math.max(1, columns.length - 1)
   const counts = new Map<number, number>()
   const sim: SimNode[] = graph.nodes.map((n) => {
-    const column = COLUMNS.indexOf(n.type)
+    const column = columns.indexOf(n.type)
     const row = counts.get(column) ?? 0
     counts.set(column, row + 1)
     return { id: n.id, r: radius(n.links), column, x: colX(column), y: pad + row * 70 }

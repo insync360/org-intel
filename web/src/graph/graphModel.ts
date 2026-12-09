@@ -2,30 +2,50 @@
  * The knowledge graph from GET /graph: machines → parts → components → suppliers → contracts.
  * Pure helpers for both views (Network and Path), tested on a graph recorded from the real API.
  */
-export type NodeType = 'machine' | 'part' | 'component' | 'supplier' | 'contract'
-export type LinkType = 'has_defects_on' | 'uses' | 'supplied_by' | 'under_contract'
+/** The fact-table types, plus (M12.1) any type the model found in a document: material, tool, procedure, ... */
+export type NodeType = string
+export type LinkType = string
 
 export type GraphNode = { id: string; type: NodeType; label: string; links: number; props: Record<string, unknown>; sources: string[] }
 export type GraphLink = { source: string; target: string; type: LinkType; props: Record<string, unknown>; sources: string[] }
 export type Graph = {
   nodes: GraphNode[]
   links: GraphLink[]
-  counts: { nodes: number; links: number; by_type: Record<string, number> }
+  counts: { nodes: number; links: number; by_type: Record<string, number>; found?: number }
   built_from: string
 }
 
 /** Left to right: the order a question walks the graph in. */
 export const COLUMNS: NodeType[] = ['machine', 'part', 'component', 'supplier', 'contract']
-export const TYPE_NAMES: Record<NodeType, [string, string]> = {
+const TYPE_NAMES_KNOWN: Record<string, [string, string]> = {
   machine: ['Machine', 'Machines'], part: ['Part', 'Parts'], component: ['Component', 'Components'],
   supplier: ['Supplier', 'Suppliers'], contract: ['Contract', 'Contracts'],
 }
-export const LINK_NAMES: Record<LinkType, string> = {
-  has_defects_on: 'has defects on', uses: 'uses', supplied_by: 'supplied by', under_contract: 'under contract',
+/** "Machine" / "Machines"; a type the model found: "material" → "Material" / "Materials". */
+export function typeName(type: NodeType, plural = false): string {
+  const known = TYPE_NAMES_KNOWN[type]
+  if (known) return known[plural ? 1 : 0]
+  const word = type.charAt(0).toUpperCase() + type.slice(1).replace(/_/g, ' ')
+  return plural ? word + 's' : word
 }
-export const LINK_COLORS: Record<LinkType, string> = {
+/** The columns of this graph: the fact-table types first, then the others (alphabetical), only those present. */
+export function columnsOf(graph: Graph): NodeType[] {
+  const present = new Set(graph.nodes.map((n) => n.type))
+  return [...COLUMNS.filter((t) => present.has(t)), ...[...present].filter((t) => !COLUMNS.includes(t)).sort()]
+}
+export const LINK_NAMES: Record<string, string> = {
+  has_defects_on: 'has defects on', uses: 'uses', supplied_by: 'supplied by', under_contract: 'under contract',
+  related: 'linked in a document',
+}
+export const LINK_COLORS: Record<string, string> = {
   has_defects_on: 'var(--edge-defects)', uses: 'var(--edge-uses)', supplied_by: 'var(--edge-supplied)',
-  under_contract: 'var(--edge-contract)',
+  under_contract: 'var(--edge-contract)', related: 'var(--edge-related)',
+}
+export const linkColor = (type: LinkType) => LINK_COLORS[type] ?? 'var(--edge-related)'
+/** The words of a document link ("uses, is cooled by"), or the fixed name of a fact link. */
+export function linkWords(link: GraphLink): string {
+  const words = link.props.relations
+  return Array.isArray(words) && words.length ? words.join(', ') : (LINK_NAMES[link.type] ?? link.type)
 }
 
 const LEGAL = /,?\s+(pvt\.?\s+ltd\.?|inc\.?|gmbh|s\.?\s?r\.?\s?o\.?|ltd\.?|llc|ag)$/i
@@ -114,6 +134,8 @@ export function describe(graph: Graph, id: string): string {
   const node = byId(graph).get(id)
   if (!node) return ''
   const docs = `Found in ${node.sources.length} document${node.sources.length === 1 ? '' : 's'}.`
+  const hasFacts = graph.links.some((l) => l.type !== 'related' && (l.source === id || l.target === id))
+  if (!hasFacts) return `${typeName(node.type)}. ${documentLinks(graph, id) || 'No links.'} ${docs}` // M12.1
   switch (node.type) {
     case 'machine': {
       const parts = neighbours(graph, id, 'has_defects_on', true)
@@ -142,6 +164,20 @@ export function describe(graph: Graph, id: string): string {
       return `Contract with ${names(suppliers) || 'an unnamed supplier'}: ${contractTerms(node.props)}. ${docs}`
     }
   }
+  return `${typeName(node.type)}. ${documentLinks(graph, id) || 'No links.'} ${docs}`
+}
+
+/** M12.1: "Uses TSC pump; part of Haas ST-20." from the document links of one entity. */
+function documentLinks(graph: Graph, id: string): string {
+  const nodes = byId(graph)
+  const out: string[] = []
+  for (const l of graph.links) {
+    if (l.type !== 'related') continue
+    if (l.source === id && nodes.get(l.target)) out.push(`${linkWords(l)} ${nodes.get(l.target)!.label}`)
+    else if (l.target === id && nodes.get(l.source)) out.push(`${nodes.get(l.source)!.label} ${linkWords(l)} it`)
+  }
+  const shown = out.slice(0, 6).map((t, i) => (i === 0 ? t.charAt(0).toUpperCase() + t.slice(1) : t))
+  return shown.length ? shown.join('; ') + (out.length > 6 ? `; and ${out.length - 6} more.` : '.') : ''
 }
 
 /**
@@ -151,7 +187,7 @@ export function describe(graph: Graph, id: string): string {
 export function pathColumns(graph: Graph): GraphNode[][] {
   const columns: GraphNode[][] = []
   const rank = new Map<string, number>()
-  COLUMNS.forEach((type, c) => {
+  columnsOf(graph).forEach((type, c) => {
     const here = graph.nodes.filter((n) => n.type === type)
     const score = (n: GraphNode) => {
       const left = graph.links.filter((l) => l.target === n.id && rank.has(l.source)).map((l) => rank.get(l.source) as number)
@@ -168,6 +204,6 @@ export function pathColumns(graph: Graph): GraphNode[][] {
     const ranks = graph.links.filter((l) => l.source === m.id).map((l) => rank.get(l.target) ?? 0)
     return ranks.length ? Math.min(...ranks) : 0
   }
-  columns[0].sort((a, b) => partRank(a) - partRank(b) || a.label.localeCompare(b.label))
+  columns[0]?.sort((a, b) => partRank(a) - partRank(b) || a.label.localeCompare(b.label))
   return columns
 }

@@ -58,7 +58,7 @@ def results(tmp_path: Path) -> Path:
 
 class FakeFacts:
     def fact_rows(self, table, access_levels):
-        rows = {"defects": DEFECTS, "components": COMPONENTS, "contracts": CONTRACTS}[table]
+        rows = {"defects": DEFECTS, "components": COMPONENTS, "contracts": CONTRACTS}.get(table, [])
         return [] if table == "contracts" and "confidential" not in access_levels else rows
 
 

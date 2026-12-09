@@ -1,7 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import {
-  COLUMNS, describe, focusSet, LINK_COLORS, LINK_NAMES, pathColumns, shortLabel, subLabel, TYPE_NAMES,
-  type Graph, type GraphNode, type LinkType, type NodeType,
+  columnsOf, describe, focusSet, linkColor, linkWords, LINK_NAMES, pathColumns, shortLabel, subLabel, typeName,
+  type Graph, type GraphNode, type NodeType,
 } from './graphModel'
 import { arc, layoutNetwork } from './networkLayout'
 
@@ -15,12 +15,22 @@ export function GraphView({ graph }: { graph: Graph }) {
   const focused = useMemo(() => (focus ? focusSet(graph, focus) : null), [graph, focus])
   const toggle = (id: string) => setFocus((f) => (f === id ? null : id))
   const focusNode = graph.nodes.find((n) => n.id === focus)
+  const types = useMemo(() => columnsOf(graph), [graph])
+  const linkTypes = useMemo(() => [...new Set(graph.links.map((l) => l.type))], [graph])
+
+  if (graph.nodes.length === 0) {
+    return (
+      <div className="notice">No entities yet. The graph is built while documents are read (the Facts step finds the
+        machines, parts, materials, procedures… each document names and how they link). Upload documents, or wait for
+        the ones being read.</div>
+    )
+  }
 
   return (
     <div className="graph">
       <div className="graph-bar">
         <div className="legend">
-          {COLUMNS.map((t) => <span key={t}><Shape type={t} size={12} x={6} y={6} solo />{TYPE_NAMES[t][0]}</span>)}
+          {types.map((t) => <span key={t}><Shape type={t} size={12} x={6} y={6} solo />{typeName(t)}</span>)}
           <span className="muted">
             {view === 'network' ? 'Size shows how many links an entity has. ' : 'Read left to right. '}
             {focusNode ? `Focused on ${shortLabel(focusNode)}: click it again to see everything.` : 'Click an entity to follow its path.'}
@@ -33,8 +43,8 @@ export function GraphView({ graph }: { graph: Graph }) {
       </div>
       <div className="legend">
         <span className="muted">Links:</span>
-        {(Object.keys(LINK_NAMES) as LinkType[]).map((t) => (
-          <span key={t}><i className="link-key" style={{ background: LINK_COLORS[t] }} />{LINK_NAMES[t]}</span>
+        {linkTypes.map((t) => (
+          <span key={t}><i className="link-key" style={{ background: linkColor(t) }} />{LINK_NAMES[t] ?? t}</span>
         ))}
       </div>
       <div className="graph-box">
@@ -47,14 +57,16 @@ export function GraphView({ graph }: { graph: Graph }) {
           {focusNode ? (
             <><h3>{focusNode.label}</h3><p>{describe(graph, focusNode.id)}</p></>
           ) : (
-            <><h3>Nothing selected</h3><p className="muted">Click a machine, part, component, supplier or contract to light up
-              everything linked to it: the chain of facts a question about it would follow.</p></>
+            <><h3>Nothing selected</h3><p className="muted">Click an entity to light up everything linked to it: the
+              chain of facts a question about it would follow.</p></>
           )}
         </div>
         <div>
           <h3>{graph.counts.nodes} entities, {graph.counts.links} links</h3>
-          <p className="muted">Extracted against a fixed schema, duplicates merged, every entity linked to its source
-            documents. Built from the fact tables ({graph.built_from === 'postgres' ? 'Postgres' : graph.built_from}); Neo4j next.</p>
+          <p className="muted">From the fact tables and the entities the model found in each document; duplicates
+            merged, every entity linked to its source documents.
+            {graph.counts.found && graph.counts.found > graph.counts.nodes
+              ? ` Showing the ${graph.counts.nodes} best-linked of ${graph.counts.found}.` : ''}</p>
         </div>
       </div>
     </div>
@@ -74,8 +86,10 @@ function Network({ graph, focused, onPick }: ViewProps) {
         if (!a || !b) return null
         const on = !focused || focused.links.has(i)
         return (
-          <path key={i} d={arc(a, b)} fill="none" stroke={LINK_COLORS[l.type]} strokeWidth={focused && on ? 3 : 1.6}
-            opacity={on ? (focused ? 1 : 0.55) : 0.08} filter={focused && on ? 'url(#gglow)' : undefined} />
+          <path key={i} d={arc(a, b)} fill="none" stroke={linkColor(l.type)} strokeWidth={focused && on ? 3 : 1.6}
+            opacity={on ? (focused ? 1 : 0.55) : 0.08} filter={focused && on ? 'url(#gglow)' : undefined}>
+            <title>{linkWords(l)}</title>
+          </path>
         )
       })}
       {layout.nodes.map((n) => (
@@ -88,9 +102,10 @@ function Network({ graph, focused, onPick }: ViewProps) {
 
 function PathView({ graph, focused, onPick }: ViewProps) {
   const columns = useMemo(() => pathColumns(graph), [graph])
-  const rows = Math.max(...columns.map((c) => c.length))
-  const width = 1260
-  const colW = width / COLUMNS.length
+  const types = useMemo(() => columnsOf(graph), [graph])
+  const rows = Math.max(1, ...columns.map((c) => c.length))
+  const width = Math.max(1260, types.length * 180)
+  const colW = width / Math.max(1, types.length)
   const rowH = 86
   const height = 70 + rows * rowH
   const pos = new Map<string, { x: number; y: number }>()
@@ -98,8 +113,8 @@ function PathView({ graph, focused, onPick }: ViewProps) {
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="graph-svg" role="img" aria-label="Knowledge graph, path view">
       <Glow />
-      {COLUMNS.map((t, c) => (
-        <text key={t} x={colW / 2 + c * colW} y={30} textAnchor="middle" className="col-head">{TYPE_NAMES[t][1]}</text>
+      {types.map((t, c) => (
+        <text key={t} x={colW / 2 + c * colW} y={30} textAnchor="middle" className="col-head">{typeName(t, true)}</text>
       ))}
       {graph.links.map((l, i) => {
         const a = pos.get(l.source)
@@ -110,9 +125,11 @@ function PathView({ graph, focused, onPick }: ViewProps) {
         const x2 = b.x - 14
         const mid = (x1 + x2) / 2
         return (
-          <path key={i} d={`M${x1} ${a.y} C${mid} ${a.y} ${mid} ${b.y} ${x2} ${b.y}`} fill="none" stroke={LINK_COLORS[l.type]}
+          <path key={i} d={`M${x1} ${a.y} C${mid} ${a.y} ${mid} ${b.y} ${x2} ${b.y}`} fill="none" stroke={linkColor(l.type)}
             strokeWidth={focused && on ? 3 : 1.6} opacity={on ? (focused ? 1 : 0.6) : 0.08}
-            filter={focused && on ? 'url(#gglow)' : undefined} />
+            filter={focused && on ? 'url(#gglow)' : undefined}>
+            <title>{linkWords(l)}</title>
+          </path>
         )
       })}
       {columns.flat().map((n) => {
@@ -146,6 +163,14 @@ function NodeMark({ node, x, y, size, state, onPick, label, sub }: {
   )
 }
 
+const OTHER_COLORS = ['#7FD1C7', '#F28C6B', '#B9A3FF', '#E8D36B', '#6BB7E8', '#E88BB5', '#9AD66B', '#C9C9C9']
+/** A steady colour per document type ("material" is always the same colour). */
+function otherColor(type: string): string {
+  let h = 0
+  for (const ch of type) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return OTHER_COLORS[h % OTHER_COLORS.length]
+}
+
 /** One shape per type: machine square, part sphere, component ring, supplier diamond, contract sheet. */
 function Shape({ type, size, x, y, lit, solo }: { type: NodeType; size: number; x: number; y: number; lit?: boolean; solo?: boolean }) {
   const h = size / 2
@@ -156,6 +181,9 @@ function Shape({ type, size, x, y, lit, solo }: { type: NodeType; size: number; 
       case 'component': return <circle cx={x} cy={y} r={h * 0.8} className="s-component" />
       case 'supplier': return <rect x={x - h * 0.7} y={y - h * 0.7} width={h * 1.4} height={h * 1.4} transform={`rotate(45 ${x} ${y})`} className="s-supplier" />
       case 'contract': return <rect x={x - h * 0.55} y={y - h * 0.75} width={h * 1.1} height={h * 1.5} className="s-contract" />
+      // M12.1: a type the model found in a document: a triangle in that type's colour
+      default: return <polygon points={`${x},${y - h} ${x + h * 0.95},${y + h * 0.75} ${x - h * 0.95},${y + h * 0.75}`}
+        className="s-other" style={{ fill: otherColor(type) }} />
     }
   })()
   if (solo) return <svg width={size} height={size} className={`shape-key ${type}`} aria-hidden="true">{shape}</svg>

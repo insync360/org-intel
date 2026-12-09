@@ -10,6 +10,7 @@ from org_intel.ingestion.pipeline import Enrichment
 from org_intel.ingestion.structured import StructuredExtractor, Summarizer
 from org_intel.stores.milvus_store import MilvusChunkStore
 from org_intel.stores.postgres_store import PostgresStore, build_postgres_store
+from org_intel.ingestion.graph_links import GraphLinkExtractor
 
 
 @dataclass
@@ -32,4 +33,7 @@ def build_ingest_app(settings: Settings | None = None) -> IngestApp:
     facts = build_postgres_store(settings, config)
     llm = getattr(clients, config.enrichment.model)
     summarizer = Summarizer(llm, config.enrichment) if config.enrichment.summaries else None
-    return IngestApp(config, clients, store, facts, Enrichment(facts, StructuredExtractor(llm, config.enrichment), summarizer))
+    g = config.graph.extraction
+    graph = GraphLinkExtractor(getattr(clients, g.model), g) if g.enabled else None
+    enrichment = Enrichment(facts, StructuredExtractor(llm, config.enrichment), summarizer, graph)
+    return IngestApp(config, clients, store, facts, enrichment)

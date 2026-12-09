@@ -199,3 +199,47 @@ def test_forget_finished_uploads_keeps_running_ones_and_tasks(tmp_path: Path) ->
     runner = JobRunner(store, lambda p, s: None)
     assert runner.forget_finished_uploads() == 2
     assert sorted(j.id for j in store.all()) == ["reset", "running"]
+
+
+# --- M12.1: the graph step reads any document ------------------------------------------------------------------------
+
+def _doc(text: str):
+    from org_intel.ingestion.models import Document, Page
+
+    return Document("MFG-005.pdf", Path("MFG-005.pdf"), "h", [Page(1, text)], "Haas lathe manual")
+
+
+def test_windows_spread_over_a_long_document() -> None:
+    from org_intel.ingestion.graph_links import windows
+
+    text = "".join(f"{i:05d}" for i in range(4000))  # 20,000 characters
+    found = windows(_doc(text), max_chars=3000, window_chars=1000)
+    assert len(found) == 3 and all(len(w) == 1000 for w in found)
+    assert found[0].startswith("00000") and found[-1].endswith("03999")  # start and end of the document
+    assert windows(_doc("short text"), 3000, 1000) == ["short text"]
+
+
+def test_graph_links_are_checked_and_merged() -> None:
+    from org_intel.config.client_config import GraphExtractionConfig
+    from org_intel.ingestion.graph_links import GraphLinkExtractor
+
+    reply = ('{"links": ['
+             '{"from": "ST-20", "from_type": "machine", "relation": "Uses", "to": "TSC pump", "to_type": "component"},'
+             '{"from": "st-20", "from_type": "machine", "relation": "uses", "to": "tsc pump", "to_type": "component"},'
+             '{"from": "ST-20", "from_type": "spaceship", "relation": "uses", "to": "X1", "to_type": "part"},'
+             '{"from": "ST-20", "from_type": "machine", "relation": "is very often connected with", "to": "X", "to_type": "part"}]}')
+
+    class Llm:
+        calls = 0
+
+        def chat(self, messages, **options):
+            Llm.calls += 1
+            if Llm.calls == 2:
+                raise RuntimeError("HTTP 422: safety screening")
+            return reply
+
+    cfg = GraphExtractionConfig(enabled=True, max_chars=20, window_chars=10)
+    links, skipped = GraphLinkExtractor(Llm(), cfg).extract(_doc("a" * 30))
+    assert skipped == 1
+    assert links == [{"from_name": "ST-20", "from_type": "machine", "relation": "uses", "to_name": "TSC pump",
+                      "to_type": "component"}]

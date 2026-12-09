@@ -46,6 +46,10 @@ class KnowledgeOps(Protocol):
 
     def sources_without_level(self) -> list[str]: ...
 
+    def sources_without_links(self) -> list[str]: ...
+
+    def fill_links(self, path: Path) -> int: ...
+
 
 @dataclass
 class IngestAppOps:
@@ -86,6 +90,20 @@ class IngestAppOps:
     def sources_without_level(self) -> list[str]:
         app = self.app_factory()
         return app.facts.sources_without_level(app.config.retrieval.access_levels)
+
+    def sources_without_links(self) -> list[str]:
+        app = self.app_factory()
+        if app.enrichment.graph is None:  # config graph.extraction.enabled: false
+            return []
+        app.facts.ensure_schema()  # creates doc_links on a server that had none
+        return app.facts.sources_without_links()
+
+    def fill_links(self, path: Path) -> int:
+        from org_intel.ingestion.extractors import get_extractor
+
+        app = self.app_factory()
+        links, _ = app.enrichment.graph.extract(get_extractor(path).extract(path))
+        return app.facts.replace_links(path.name, links)
 
 
 def stamp() -> str:
@@ -137,7 +155,7 @@ def relabel_documents(ops: KnowledgeOps, settings: Settings, on_stage: StageCall
     sources = ops.sources_without_level()
     fixed, missing = [], []
     for i, source in enumerate(sources, 1):
-        path = next((f / source for f in (settings.upload_dir, settings.documents_dir) if (f / source).is_file()), None)
+        path = find_stored_file(source, settings)
         if path is None:
             missing.append(source)
             continue
@@ -156,6 +174,39 @@ def relabel_documents(ops: KnowledgeOps, settings: Settings, on_stage: StageCall
     return {"fixed": fixed, "missing": missing}
 
 
+GRAPH_STAGE = "graph"
+GRAPH_NAME = "Build the knowledge graph for documents already stored"
+
+
+def find_stored_file(source: str, settings: Settings) -> Path | None:
+    return next((f / source for f in (settings.upload_dir, settings.documents_dir) if (f / source).is_file()), None)
+
+
+def fill_graph(ops: KnowledgeOps, settings: Settings, on_stage: StageCallback) -> dict[str, Any]:
+    """M12.1: documents stored before the graph step existed get their entities and links (the text is read from
+    the file again; nothing else changes). A document that gives no links is tried again at the next start: its
+    model replies come from the cache, so that costs no model calls."""
+    on_stage(GRAPH_STAGE, RUNNING, "looking for documents without graph links")
+    sources = ops.sources_without_links()
+    filled, links, missing = 0, 0, []
+    for i, source in enumerate(sources, 1):
+        path = find_stored_file(source, settings)
+        if path is None:
+            missing.append(source)
+            continue
+        on_stage(GRAPH_STAGE, RUNNING, f"{i} of {len(sources)}: {source}")
+        try:
+            links += ops.fill_links(path)
+            filled += 1
+        except Exception as exc:  # noqa: BLE001 - one unreadable file must not stop the others
+            print(f"Graph links for {source} failed: {type(exc).__name__}", flush=True)
+    detail = f"{links} links from {filled} document(s)" if sources else "every document already has its links"
+    on_stage(GRAPH_STAGE, DONE, detail)
+    if sources:
+        print(f"Knowledge graph: {detail}", flush=True)
+    return {"documents": filled, "links": links, "missing": missing}
+
+
 def unfinished_uploads(ops: KnowledgeOps, settings: Settings) -> list[Path]:
     """M12.1: files in the uploads folder that are not in the knowledge base: their reading failed, or a restart
     (a deploy) cut it off. Removed and emptied-out files are moved out of the folder, so they never come back."""
@@ -168,7 +219,8 @@ def unfinished_uploads(ops: KnowledgeOps, settings: Settings) -> list[Path]:
 def queue_relabel(ops: KnowledgeOps, settings: Settings, runner: JobRunner) -> None:
     """Called when the API starts. Runs on the upload worker, so startup isn't slowed down and nothing overlaps:
     1. documents stored without a valid access level are read again;
-    2. uploads that never finished are queued again as normal uploads (they show in the Knowledge page's list)."""
+    2. uploads that never finished are queued again as normal uploads (they show in the Knowledge page's list);
+    3. documents without graph links get them (M12.1)."""
     def task(on_stage: StageCallback) -> dict[str, Any]:
         result = relabel_documents(ops, settings, on_stage)
         again = unfinished_uploads(ops, settings)
@@ -176,6 +228,9 @@ def queue_relabel(ops: KnowledgeOps, settings: Settings, runner: JobRunner) -> N
             runner.submit(path, pages=count_pages(path))
         if again:
             print(f"Uploads queued again after a restart: {len(again)}", flush=True)
+        # 3. documents stored before the graph step get their links (after the requeued uploads)
+        if ops.sources_without_links():
+            runner.submit_task(GRAPH_NAME, (GRAPH_STAGE,), lambda stage: fill_graph(ops, settings, stage))
         return {**result, "requeued": [p.name for p in again]}
 
     runner.submit_task(RELABEL_NAME, (RELABEL_STAGE,), task)

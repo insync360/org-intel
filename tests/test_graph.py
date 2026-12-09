@@ -68,7 +68,7 @@ def test_full_graph_as_confidential(cfg) -> None:
     assert _has(g, "component:cf8m valve body castings", "supplier:ostrava precision castings s r o", "supplied_by")
     assert _has(g, "supplier:ostrava precision castings s r o", "contract:ctr-2025-021", "under_contract")
     assert g["counts"] == {"nodes": 18, "links": 15,
-                           "by_type": {"machine": 3, "part": 3, "component": 4, "supplier": 4, "contract": 4}}
+                           "by_type": {"machine": 3, "part": 3, "component": 4, "supplier": 4, "contract": 4}, "found": 18}
 
 
 def test_defect_links_add_up_across_reports(cfg) -> None:
@@ -133,3 +133,31 @@ def test_component_with_only_a_code_is_kept(cfg) -> None:
     assert _ids(g, "component") == ["GK-118"] and _ids(g, "contract") == ["CTR-2025-014"]
     empty = {**row, "component_code": None}
     assert build_graph([], [empty], [], cfg)["counts"]["nodes"] == 0
+
+
+# --- M12.1: links the model found in any document --------------------------------------------------
+
+def _link(source, a, at, rel, b, bt):
+    return {"source": source, "from_name": a, "from_type": at, "relation": rel, "to_name": b, "to_type": bt}
+
+
+def test_document_links_join_the_fact_graph_and_keep_their_words() -> None:
+    cfg = load_client_config(ROOT / "config" / "client.yaml").graph
+    links = [_link("MFG-005.pdf", "CNC-07", "machine", "uses", "TSC pump", "component"),
+             _link("MFG-009.pdf", "cnc-07", "machine", "is cooled by", "TSC pump", "component"),
+             _link("MFG-005.pdf", "TSC pump", "component", "part of", "TSC pump", "component")]  # a self-link: dropped
+    g = build_graph([{"source": "QC.pdf", "machine": "CNC-07", "part": "VB-2207", "defect_type": "burr",
+                      "defect_count": 2}], [], [], cfg, links)
+    machine = [n for n in g["nodes"] if n["type"] == "machine"]
+    assert len(machine) == 1 and machine[0]["sources"] == ["MFG-005.pdf", "MFG-009.pdf", "QC.pdf"]  # one node
+    related = [lk for lk in g["links"] if lk["type"] == "related"]
+    assert len(related) == 1 and related[0]["props"]["relations"] == ["uses", "is cooled by"]
+
+
+def test_a_big_graph_keeps_the_best_linked_entities() -> None:
+    cfg = load_client_config(ROOT / "config" / "client.yaml").graph.model_copy(update={"max_nodes": 3})
+    links = [_link("A.pdf", "Hub", "system", "includes", f"Part {i}", "part") for i in range(5)]
+    g = build_graph([], [], [], cfg, links)
+    assert g["counts"]["nodes"] == 3 and g["counts"]["found"] == 6
+    assert "system:hub" in [n["id"] for n in g["nodes"]]
+    assert all(lk["source"] == "system:hub" for lk in g["links"]) and len(g["links"]) == 2

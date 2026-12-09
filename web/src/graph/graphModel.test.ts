@@ -68,3 +68,31 @@ describe('layoutNetwork', () => {
     expect(arc({ x: 0, y: 0 }, { x: 100, y: 0 })).toBe('M0 0 Q50 12 100 0')
   })
 })
+
+describe('M12.1: entities the model found in documents', () => {
+  const doc: Graph = {
+    nodes: [
+      { id: 'machine:st-20', type: 'machine', label: 'ST-20', links: 2, props: {}, sources: ['MFG-005.pdf'] },
+      { id: 'material:4140 steel', type: 'material', label: '4140 steel', links: 1, props: {}, sources: ['MFG-005.pdf'] },
+      { id: 'tool:boring bar', type: 'tool', label: 'Boring bar', links: 1, props: {}, sources: ['MFG-005.pdf'] },
+    ],
+    links: [
+      { source: 'machine:st-20', target: 'material:4140 steel', type: 'related', props: { relations: ['cuts'] }, sources: ['MFG-005.pdf'] },
+      { source: 'machine:st-20', target: 'tool:boring bar', type: 'related', props: { relations: ['uses', 'holds'] }, sources: ['MFG-005.pdf'] },
+    ],
+    counts: { nodes: 3, links: 2, by_type: {}, found: 3 },
+    built_from: 'postgres',
+  }
+
+  it('puts the fact types first, then the others, and names them', async () => {
+    const { columnsOf, typeName } = await import('./graphModel')
+    expect(columnsOf(doc)).toEqual(['machine', 'material', 'tool'])
+    expect([typeName('material'), typeName('tool', true)]).toEqual(['Material', 'Tools'])
+    expect(pathColumns(doc).map((c) => c.map((n) => n.label))).toEqual([['ST-20'], ['4140 steel'], ['Boring bar']])
+  })
+
+  it('describes an entity from the words of its document links', () => {
+    expect(describeNode(doc, 'machine:st-20')).toBe('Machine. Cuts 4140 steel; uses, holds Boring bar. Found in 1 document.')
+    expect(describeNode(doc, 'tool:boring bar')).toBe('Tool. ST-20 uses, holds it. Found in 1 document.')
+  })
+})

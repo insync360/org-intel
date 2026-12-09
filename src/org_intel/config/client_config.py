@@ -236,6 +236,22 @@ class GraphContracts(_Strict):
     details: list[str] = Field(default_factory=list)  # columns shown on the contract node
 
 
+class GraphExtractionConfig(_Strict):
+    """M12.1: at ingestion the model lists the entities of ANY document and how they link (stored in doc_links),
+    so the graph is not limited to the fact tables. It reads `max_chars` of text spread over the document, in
+    windows of `window_chars` (one model call each)."""
+
+    enabled: bool = False
+    model: ModelName = "llm_light"
+    entity_types: list[str] = ["machine", "part", "component", "supplier", "material", "tool", "procedure",
+                               "standard", "system"]
+    max_chars: int = Field(default=12000, gt=0)
+    window_chars: int = Field(default=6000, gt=0)
+    max_links: int = Field(default=30, gt=0)  # per window
+    max_tokens: int = Field(default=1500, gt=0)
+    request_options: dict[str, Any] = {}
+
+
 class GraphConfig(_Strict):
     """GET /graph (M8): which fact tables and columns hold the entities. Built from Postgres for now."""
 
@@ -243,6 +259,8 @@ class GraphConfig(_Strict):
     components: GraphComponents
     contracts: GraphContracts
     min_match_word: int = Field(default=4, gt=0)  # rule 3: a component-name word this long must be in `supplies`
+    extraction: GraphExtractionConfig = GraphExtractionConfig()  # M12.1
+    max_nodes: int = Field(default=150, gt=0)  # M12.1: the best-linked entities shown, so a big library stays readable
 
 
 class ExampleQuestion(_Strict):

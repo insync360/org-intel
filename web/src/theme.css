@@ -13,6 +13,7 @@
   --edge-uses: #F2B33D;
   --edge-supplied: #D04ED6;
   --edge-contract: #3DDC84;
+  --edge-related: #7FD1C7;  /* M12.1: a link the model found in a document */
   /* greys used by the design for "off" bars, hairlines not taken, future parts */
   --grey-bar: #5A5A5A;
   --grey-track: #1F1F1F;
@@ -259,6 +260,8 @@ input, select { font: inherit; border-radius: 0; }
 .shape-key.component .s-component { stroke: var(--lime); }
 .shape-key.supplier .s-supplier { fill: var(--magenta); }
 .shape-key.contract .s-contract { stroke: var(--text); }
+.s-other { opacity: 0.85; }
+.lit .s-other { opacity: 1; stroke: #FFFFFF; stroke-width: 1.5; }
 .graph-info { display: flex; flex-wrap: wrap; border: 1px solid var(--lime); background: var(--surface); }
 .graph-info > div { flex: 3 1 420px; padding: 18px 20px; }
 .graph-info > div + div { flex: 1 1 280px; border-left: 1px solid var(--rule); }

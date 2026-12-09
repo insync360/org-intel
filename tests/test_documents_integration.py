@@ -86,8 +86,9 @@ def test_upload_job_register_and_file(store, tmp_path: Path) -> None:
         assert job["status"] == "done", job
         stages = {s["stage"]: s for s in job["stages"]}
         assert list(stages) == list(STAGES)
-        assert stages["facts"]["status"] == "skipped"  # SOPs have no fact table
-        assert all(stages[s]["status"] == "done" for s in STAGES if s != "facts"), stages
+        # M12.1: SOPs have no fact table, but the Facts step now finds their graph links
+        assert stages["facts"]["status"] == "done" and "graph links" in stages["facts"]["detail"], stages["facts"]
+        assert all(stages[s]["status"] == "done" for s in STAGES), stages
         assert stages["classify"]["detail"].startswith("Doc No SOP-QA-099, revision 1, effective 2026-12-01, internal")
 
         register = client.get("/documents", params={"access_level": "internal", "doc_type": "sop"}, headers=headers).json()
@@ -116,3 +117,26 @@ def test_sources_without_level_finds_only_unknown_or_empty_levels(store) -> None
         assert "NOLEVEL-TEST.pdf" in store.sources_without_level(levels)
     finally:
         store.delete_document("NOLEVEL-TEST.pdf")
+
+
+def test_graph_links_follow_the_access_level_and_are_removed_with_their_document(store) -> None:
+    """M12.1: doc_links rows carry the document's metadata, so the reader role's rules apply to them."""
+    from psycopg import sql
+
+    from org_intel.stores.postgres_store import DOCUMENTS_TABLE, LINKS_TABLE
+
+    store.ensure_schema()
+    with store._connect() as conn:
+        conn.execute(sql.SQL("INSERT INTO {} (source, doc_no, access_level, is_latest) "
+                             "VALUES ('LINKS-TEST.pdf', 'LINKS-TEST', 'confidential', true)").format(store._table(DOCUMENTS_TABLE)))
+    try:
+        assert "LINKS-TEST.pdf" in store.sources_without_links()
+        link = {"from_name": "ST-20", "from_type": "machine", "relation": "uses", "to_name": "TSC pump", "to_type": "component"}
+        assert store.replace_links("LINKS-TEST.pdf", [link]) == 1
+        assert "LINKS-TEST.pdf" not in store.sources_without_links()
+        mine = [r for r in store.fact_rows(LINKS_TABLE, ["public", "internal", "confidential"]) if r["source"] == "LINKS-TEST.pdf"]
+        assert [(r["from_name"], r["relation"], r["access_level"]) for r in mine] == [("ST-20", "uses", "confidential")]
+        assert not [r for r in store.fact_rows(LINKS_TABLE, ["public", "internal"]) if r["source"] == "LINKS-TEST.pdf"]
+    finally:
+        store.delete_document("LINKS-TEST.pdf")
+    assert not [r for r in store.fact_rows(LINKS_TABLE, ["confidential"]) if r["source"] == "LINKS-TEST.pdf"]
