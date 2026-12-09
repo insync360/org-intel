@@ -60,16 +60,19 @@ export function bytes(n: number): string {
 }
 
 /** One line over the queue: what is still happening and when all of it should be done. */
-export function queueSummary(jobs: Job[], sending: number): string | null {
+export function queueSummary(jobs: Job[], sending: number, uploadSeconds: number | null = null): string | null {
   const active = jobs.filter((j) => j.status === 'queued' || j.status === 'running')
   if (!active.length && !sending) return null
   const parts: string[] = []
-  if (sending) parts.push(`${sending} uploading`)
+  if (sending) parts.push(`${sending} uploading${uploadSeconds != null ? ` (${duration(uploadSeconds)} left to upload)` : ''}`)
   if (active.length) parts.push(`${active.length} being read`)
   const last = Math.max(...active.map((j) => j.eta_seconds ?? -1), -1)
   const known = active.every((j) => j.eta_seconds != null)
   const when = active.length && known ? ` · all done in ${duration(last)}${sending ? ' after the uploads' : ''}` : ''
-  return parts.join(', ') + when + '. You can leave this page: the server keeps going.'
+  const leave = sending
+    ? ' You can use the other tabs meanwhile, but keep the browser open until the uploads finish; then the server goes on without it.'
+    : ' You can leave this page or close the browser: the server keeps going.'
+  return parts.join(', ') + when + '.' + leave
 }
 
 /** The line of text under the stages: the latest stage's detail, or the error, or the result. */

@@ -80,6 +80,25 @@ describe('Knowledge', () => {
     expect(sent.map((x) => x.url)).toEqual(['/api/documents'])
   })
 
+  it('while a file is still being sent, the panel shows the Upload step first and the seven steps waiting', async () => {
+    vi.stubGlobal('XMLHttpRequest', class {
+      upload = { onprogress: null as null | ((e: object) => void) }
+      withCredentials = false
+      responseType = ''
+      open() {}
+      send() { setTimeout(() => this.upload.onprogress?.({ lengthComputable: true, loaded: 30, total: 100 }), 5) } // never finishes
+    })
+    mockKnowledge([[]])
+    renderAt(<Knowledge />, '/knowledge')
+    await screen.findByRole('table')
+    fireEvent.change(screen.getByLabelText('Choose PDFs'), { target: { files: [new File(['%PDF-1.4 big'], 'MFG-005.pdf')] } })
+    const panel = await screen.findByRole('region', { name: 'Intake' })
+    await waitFor(() => expect(within(panel).getByText('Upload')).toBeInTheDocument())
+    expect(within(panel).getByText('Embed')).toBeInTheDocument()
+    expect(within(panel).getAllByText('waiting')).toHaveLength(7)
+    expect(screen.getByRole('status')).toHaveTextContent(/1 uploading.*keep the browser open until the uploads finish/)
+  })
+
   it('opening the page shows the queue the server already has (after another tab or a reload)', async () => {
     const a = job({ job_id: 'a', file: 'SOP-QA-100.pdf', eta_seconds: 70, estimate_seconds: 60, pages: 4 })
     const b = job({ job_id: 'b', file: 'SOP-QA-101.pdf', status: 'queued', eta_seconds: 4000, estimate_seconds: 3930, pages: 900, seconds: 0 })

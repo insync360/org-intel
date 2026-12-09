@@ -192,8 +192,10 @@ input, select { font: inherit; border-radius: 0; }
 .queue { margin-top: 14px; border: 1px solid var(--rule); background: var(--surface); padding: 12px 16px; }
 .queue > p { margin: 0 0 8px; }
 .queue-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
-.queue-row { display: grid; grid-template-columns: minmax(140px, 1.2fr) 90px minmax(0, 3fr) minmax(120px, auto); gap: 12px;
+.queue-row { display: grid; grid-template-columns: minmax(0, 2fr) 80px minmax(0, 3fr) minmax(120px, 1fr); gap: 16px;
   align-items: center; padding: 7px 0; border-top: 1px solid var(--rule); }
+.queue-row > * { min-width: 0; overflow-wrap: anywhere; }  /* long file names wrap inside their column */
+.queue-row > .muted { white-space: nowrap; }
 .queue-row:first-child { border-top: none; }
 .queue-row.running .mono, .queue-row.sending .mono { color: var(--lime); }
 .queue-row.failed .mono { color: var(--red); }

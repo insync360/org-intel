@@ -67,7 +67,7 @@ export function Knowledge() {
   )
 }
 
-type Sending = { id: number; file: File; sent: number; status: 'waiting' | 'sending' }
+type Sending = { id: number; file: File; sent: number; status: 'waiting' | 'sending'; started?: number }
 
 /** Uploads (M12.1). The browser only sends the files, one after the other; the server keeps the queue and reads them
  *  in the background. So the list comes from the server (GET /jobs): it is all still there after another tab, a
@@ -123,7 +123,7 @@ function Intake({ top, onDone }: { top: string; onDone: () => void }) {
     const next = sending.find((s) => s.status === 'waiting')
     if (!next) return
     const change = (c: Partial<Sending>) => setSending((q) => q.map((s) => (s.id === next.id ? { ...s, ...c } : s)))
-    change({ status: 'sending' })
+    change({ status: 'sending', started: Date.now() })
     apiUploadWithProgress<Job>('/documents', next.file, (sent) => { if (alive.current) change({ sent }) })
       .then((job) => { if (alive.current) setJobs((list) => [job, ...list.filter((j) => j.job_id !== job.job_id)]) })
       .catch((e) => { if (alive.current) setProblem(`${next.file.name}: ${explain(e).replace(/^\d+: /, '')}`) })
@@ -144,8 +144,10 @@ function Intake({ top, onDone }: { top: string; onDone: () => void }) {
   }, [busy])
 
   const drop = (e: DragEvent) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }
-  const current = jobs.find((j) => j.status === 'running') ?? jobs.find((j) => j.status === 'queued') ?? jobs[0] ?? null
-  const summary = queueSummary(jobs, sending.length)
+  const moving = jobs.find((j) => j.status === 'running') ?? jobs.find((j) => j.status === 'queued')
+  const uploading = sending.find((s) => s.status === 'sending')
+  const current = moving ?? jobs[0] ?? null
+  const summary = queueSummary(jobs, sending.length, uploading ? uploadSecondsLeft(uploading, sending) : null)
 
   return (
     <>
@@ -162,7 +164,7 @@ function Intake({ top, onDone }: { top: string; onDone: () => void }) {
             aria-label="Choose PDFs" onChange={(e) => { add(e.target.files); e.target.value = '' }} />
           {problem && <p className="red small" role="alert">{problem}</p>}
         </div>
-        <JobPanel job={current} level={top} />
+        {!moving && uploading ? <UploadPanel item={uploading} /> : <JobPanel job={current} level={top} />}
       </div>
       {(summary || jobs.length > 1 || sending.length > 0) && (
         <section className="queue" aria-label="Upload queue">
@@ -172,9 +174,7 @@ function Intake({ top, onDone }: { top: string; onDone: () => void }) {
               <li key={`s${s.id}`} className="queue-row sending">
                 <span className="mono">{docNoFromFile(s.file.name)}</span>
                 <span className="muted small">{bytes(s.file.size)}</span>
-                <span className="small">{s.status === 'sending'
-                  ? `Uploading ${Math.floor((100 * s.sent) / Math.max(s.file.size, 1))}% (${bytes(s.sent)} of ${bytes(s.file.size)})`
-                  : 'Waiting to upload'}</span>
+                <span className="small">{s.status === 'sending' ? uploadLine(s) : 'Waiting to upload'}</span>
                 <progress max={s.file.size} value={s.sent} aria-label={`${s.file.name} upload`} />
               </li>
             ))}
@@ -206,12 +206,52 @@ function QueueRow({ job, level }: { job: Job; level: string }) {
   )
 }
 
+const percent = (s: Sending) => Math.floor((100 * s.sent) / Math.max(s.file.size, 1))
+
+/** Seconds left to send this file, from the speed so far (null in the first second, before there is a speed). */
+function secondsToSend(s: Sending, bytesLeft = s.file.size - s.sent): number | null {
+  const elapsed = (Date.now() - (s.started ?? Date.now())) / 1000
+  if (elapsed < 1 || s.sent <= 0) return null
+  return bytesLeft / (s.sent / elapsed)
+}
+
+/** The file being sent plus every file still waiting to be sent, at the speed of this one. */
+function uploadSecondsLeft(current: Sending, all: Sending[]): number | null {
+  const waiting = all.filter((s) => s.status === 'waiting').reduce((sum, s) => sum + s.file.size, 0)
+  return secondsToSend(current, current.file.size - current.sent + waiting)
+}
+
+function uploadLine(s: Sending): string {
+  const left = secondsToSend(s)
+  return `Uploading ${percent(s)}% (${bytes(s.sent)} of ${bytes(s.file.size)})${left != null ? ` · ${duration(left)} left` : ''}`
+}
+
+/** While a file is still being sent: the Upload step runs, the seven reading steps wait. */
+function UploadPanel({ item }: { item: Sending }) {
+  return (
+    <section className="job" aria-label="Intake" aria-live="polite">
+      <div className="job-head">
+        <span className="mono strong">{docNoFromFile(item.file.name)}</span>
+        <span className="lime strong">{uploadLine(item)}</span>
+      </div>
+      <ol className="stages">
+        <li className="running"><i aria-hidden="true" /><strong>Upload</strong><span>{percent(item)}%</span></li>
+        {Object.entries(STAGE_NAMES).map(([stage, [name]]) => (
+          <li key={stage} className="waiting"><i aria-hidden="true" /><strong>{name}</strong><span>waiting</span></li>
+        ))}
+      </ol>
+      <p className="small muted">{bytes(item.file.size)}. The seven reading steps start as soon as the server has the
+        whole file; then it counts the pages and estimates the reading time.</p>
+    </section>
+  )
+}
+
 function JobPanel({ job, level }: { job: Job | null; level: string }) {
   if (!job) {
     return (
       <section className="job idle" aria-label="Intake">
-        <p className="muted">Each new document goes through seven steps: extract, classify, chunk, facts, summary,
-          embed and store. They show here, one by one, while it happens.</p>
+        <p className="muted">Each new document is uploaded, then goes through seven steps: extract, classify, chunk,
+          facts, summary, embed and store. They show here, one by one, while it happens, with the time left.</p>
       </section>
     )
   }
@@ -228,6 +268,7 @@ function JobPanel({ job, level }: { job: Job | null; level: string }) {
         <span className={failed ? 'red strong' : 'lime strong'}>{jobHeadline(job)}</span>
       </div>
       <ol className="stages">
+        {job.kind !== 'task' && <li className="done"><i aria-hidden="true" /><strong>Upload</strong><span>done</span></li>}
         {job.stages.map((s) => (
           <li key={s.stage} className={s.status}>
             <i aria-hidden="true" />
@@ -236,7 +277,7 @@ function JobPanel({ job, level }: { job: Job | null; level: string }) {
           </li>
         ))}
       </ol>
-      <p className="small muted">{jobDetail(job)}</p>
+      <p className="small muted">{jobDetail(job)}{job.pages ? ` · ${job.pages} pages` : ''}</p>
     </section>
   )
 }

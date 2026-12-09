@@ -62,7 +62,10 @@ describe('M12.1: sizes and time left', () => {
   })
   it('the queue summary counts uploads and reading, and gives the time for all', () => {
     expect(queueSummary([], 0)).toBeNull()
-    expect(queueSummary([job({ eta_seconds: 100 }), job({ status: 'queued', eta_seconds: 400 })], 2))
-      .toBe('2 uploading, 2 being read · all done in about 7 min after the uploads. You can leave this page: the server keeps going.')
+    expect(queueSummary([job({ eta_seconds: 100 }), job({ status: 'queued', eta_seconds: 400 })], 2, 90))
+      .toBe('2 uploading (about 2 min left to upload), 2 being read · all done in about 7 min after the uploads.'
+        + ' You can use the other tabs meanwhile, but keep the browser open until the uploads finish; then the server goes on without it.')
+    expect(queueSummary([job({ eta_seconds: 100 })], 0)).toBe('1 being read · all done in about 2 min.'
+      + ' You can leave this page or close the browser: the server keeps going.')
   })
 })
