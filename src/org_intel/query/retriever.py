@@ -5,7 +5,7 @@ multi-hop, summaries for themes) are new classes behind the same Protocol.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from org_intel.clients.base import Embedder
@@ -27,11 +27,12 @@ class Candidate:
     access_level: str
     found_by: str  # HYBRID, EXACT_ID or SUMMARY
     rerank_score: float | None = None
+    chunk_index: int = 0  # position in its document (M12.1: to fetch the passages around it)
 
     @classmethod
     def from_row(cls, row: dict[str, Any], found_by: str) -> "Candidate":
         names = ("id", "text", "source", "doc_no", "title", "version", "page", "doc_type", "access_level")
-        return cls(**{n: row[n] for n in names}, found_by=found_by)
+        return cls(**{n: row[n] for n in names}, found_by=found_by, chunk_index=int(row.get("chunk_index") or 0))
 
 
 class Retriever(Protocol):
@@ -76,6 +77,23 @@ class HybridChunkStore(Protocol):
 
     def id_exists(self, code: str) -> bool: ...
 
+    def chunks_of(self, source: str, indexes: list[int], access_level: str) -> list[dict[str, Any]]: ...
+
+
+def join_passages(texts: list[str]) -> str:
+    """M12.1: neighbouring passages as one text, in reading order. Every passage starts with the same context line
+    (document and title): it is kept once. Neighbours overlap (the chunker repeats the last lines of a passage at
+    the start of the next): repeated lines are dropped."""
+    if not texts:
+        return ""
+    head, *body = texts[0].split("\n")
+    lines = list(body)
+    for text in texts[1:]:
+        nxt = text.split("\n")[1:]
+        overlap = next((k for k in range(min(len(lines), len(nxt)), 0, -1) if lines[-k:] == nxt[:k]), 0)
+        lines += nxt[overlap:]
+    return "\n".join([head, *lines])
+
 
 class HybridRetriever:
     """Dense + BM25 hybrid search, plus every allowed chunk that contains a code from the question."""
@@ -96,6 +114,22 @@ class HybridRetriever:
         for code in codes:
             rows += [(r, EXACT_ID) for r in self._store.chunks_containing(code, k, expr)]
         return _dedupe([Candidate.from_row(row, found_by) for row, found_by in rows])
+
+    def expand(self, candidates: list[Candidate], neighbours: int) -> list[Candidate]:
+        """M12.1: each candidate with the `neighbours` passages before and after it from the same document, joined.
+        Read at the candidate's own access level, so this can never show more than the passage itself could.
+        Summary chunks (index -1) and an unreachable store leave a candidate as it was."""
+        out = []
+        for c in candidates:
+            if neighbours <= 0 or c.chunk_index < 0:
+                out.append(c)
+                continue
+            wanted = [i for i in range(c.chunk_index - neighbours, c.chunk_index + neighbours + 1) if i >= 0]
+            rows = {int(r["chunk_index"]): r["text"] for r in self._store.chunks_of(c.source, wanted, c.access_level)}
+            rows[c.chunk_index] = c.text
+            texts = [rows[i] for i in sorted(rows)]
+            out.append(replace(c, text=join_passages(texts)))
+        return out
 
     def retrieve_summaries(self, question: str, access_level: str, limit: int) -> list[Candidate]:
         """Hybrid search over the summary chunks only (theme questions, M6)."""

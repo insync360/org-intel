@@ -218,6 +218,14 @@ class MilvusChunkStore:
             expr = f"({expr}) and ({filter_expr})"
         return self.query(expr, CHUNK_FIELDS, limit=limit)
 
+    def chunks_of(self, source: str, indexes: list[int], access_level: str) -> list[dict[str, Any]]:
+        """M12.1: passages of one file by position (the neighbours of a hit), at one access level only."""
+        if not indexes:
+            return []
+        expr = (f"source == {_quote(source)} and access_level == {_quote(access_level)} "
+                f"and chunk_index in {sorted(set(indexes))}")
+        return self._client.query(self.collection, filter=expr, output_fields=["text", "chunk_index"], **_STRONG)
+
     def id_exists(self, code: str) -> bool:
         """Does `code` appear in any stored text chunk (any revision, any access level)?
 

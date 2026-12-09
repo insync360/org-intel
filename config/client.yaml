@@ -89,11 +89,12 @@ retrieval:
   default_access_level: internal
   related_threshold: -6.0   # M12: a declined question still shows passages scoring at least this ("closest passages")
   related_max: 3
+  neighbours: 0            # M12.1: passages before and after each hit (same document). Tested at 1: prompts 3x longer, model timeouts, worse; keep 0
 
 answer:
   temperature: 0
   max_tokens: 3072       # includes the model's hidden reasoning tokens, so keep headroom (M12.1: was 2048)
-  max_chunk_chars: 2000  # each source is cut to this length in the prompt
+  max_chunk_chars: 5000  # each source is cut to this length in the prompt (M12.1: was 2000, which cut most passages in half)
   retry_max_tokens: 2048 # M12.1: reasoning used the whole budget and left no answer: ask once more...
   retry_options: { chat_template_kwargs: { enable_thinking: false } }  # ...with reasoning off
 

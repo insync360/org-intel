@@ -13,6 +13,7 @@ All model calls are cached, so re-running unchanged questions is fast and free.
 """
 
 import argparse
+from pathlib import Path
 import subprocess
 import sys
 import time
@@ -29,6 +30,8 @@ from org_intel.query.factory import build_query_app
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--golden", type=Path,
+                        help="another question set, e.g. eval/golden-manuals.yaml (default: evaluation.golden_path)")
     parser.add_argument("--ids", help="comma-separated question ids, e.g. Q01,Q17 (default: all)")
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM judge (retrieval + key facts only)")
     parser.add_argument("--access", help="access level to ask with (default: evaluation.access_level in config)")
@@ -60,7 +63,8 @@ def main() -> int:
     args = parse_args()
     app = build_query_app(routing=None if args.router is None else args.router == "on", read_cache=not args.no_cache)
     cfg = app.config.evaluation
-    questions = yaml.safe_load(cfg.golden_path.read_text(encoding="utf-8"))["questions"]
+    golden = args.golden or cfg.golden_path
+    questions = yaml.safe_load(golden.read_text(encoding="utf-8"))["questions"]
     if args.ids:
         wanted = {i.strip().upper() for i in args.ids.split(",")}
         questions = [q for q in questions if q["id"] in wanted]
@@ -88,6 +92,7 @@ def main() -> int:
         "top_n": app.config.retrieval.top_n,
         "decline_threshold": app.config.retrieval.decline_threshold,
         "questions": len(questions),
+        "golden": golden.as_posix(),
         "routing": "on" if app.pipeline.routing_on else "off",
         "memory": args.memory,
         "cache": "off" if args.no_cache else "on",
@@ -105,7 +110,7 @@ def main() -> int:
     meta["seconds"] = round(time.perf_counter() - start, 1)
     meta["api_calls"] = {"new": app.clients.cache.misses, "cached": app.clients.cache.hits,
                          "retries": app.clients.poster.retries}
-    label = f"router-{meta['routing']}" + ("-memory-off" if args.memory == "off" else "") +         ("-no-cache" if args.no_cache else "")
+    label = ("" if golden == cfg.golden_path else f"{golden.stem}-") + f"router-{meta['routing']}" + ("-memory-off" if args.memory == "off" else "") +         ("-no-cache" if args.no_cache else "")
     json_path, md_path = write_results(cfg.results_dir, rows, summary, meta, label=label)
 
     o = summary["overall"]

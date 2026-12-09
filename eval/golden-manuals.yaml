@@ -1,0 +1,124 @@
+# M12.1: questions over the Haas manuals (the owner's own uploads, MFG-005..008), after the external
+# "RAG System Problems & Weaknesses Report" (17 questions, set 2). Answers checked against the PDFs' text.
+# Run: ./dev.ps1 eval --golden eval/golden-manuals.yaml   (needs the 4 manuals ingested; they are not in git)
+# failure_type names the weakness the report blamed: chunk_cut, dense_spec, table, params, code (see docs/explain/M12.md)
+questions:
+- id: M02
+  question: What is the angular detection cone of the Optical Machine Interface (OMI), and which fasteners mount the OMI bracket?
+  answer: The OMI detects probe signals within a 60 degree cone from its window; brackets are fastened with two 10-32 x 3/8 SHCS.
+  must_contain: ["60", "10-32 x 3/8"]
+  source_docs: [MFG-007_haas_wireless_intuitive_probing_system_wips_operator_s_manua.pdf]
+  failure_type: doc_says
+  answerable: true
+- id: M03
+  question: Which control software versions and I/O board revisions does WIPS require?
+  answer: Software M14.05A (Coldfire I/II, 10" LCD) or M15.04E (Coldfire II, 15" LCD) or later; I/O board 3080U or 3083U or later (VF, EC, GR, MDC, Super Mini Mill), 3082V or later for Mini Mills and TM machines.
+  must_contain: ["M14.05A", "M15.04E", "3082V"]
+  source_docs: [MFG-007_haas_wireless_intuitive_probing_system_wips_operator_s_manua.pdf]
+  failure_type: doc_says
+  answerable: true
+- id: M04
+  question: What drive, motor, speeds and part limits does the HRT210SHS rotary table have?
+  answer: A Harmonic Drive gear set driven by a 3 HP AC servo motor; feed rates .001 to 270 deg./sec. with rapids to 360 deg./sec.; maximum part diameter 8.00" and weight 40 lb.
+  must_contain: ["Harmonic Drive", "3 HP", "270", "360", "8.00", "40"]
+  source_docs: [MFG-008_haas_hrt_series_programmable_rotary_table_operator_s_manual.pdf]
+  failure_type: dense_spec
+  answerable: true
+- id: M05
+  question: How do you adjust the drawtube clamping force, and what does Setting 282 select?
+  answer: Choose I.D. or O.D. clamping in Setting 282 (not while a program runs), loosen the locking knob, turn the adjustment knob until the gauge reads the desired pressure (clockwise increases), then tighten the locking knob.
+  must_contain: ["Setting 282", "locking knob", "adjustment knob"]
+  source_docs: [MFG-005_haas_ngc_lathe_operator_s_manual_2020_edition.pdf]
+  failure_type: doc_says
+  answerable: true
+- id: M06
+  question: In the ATP repeatability test, what is the maximum allowed difference between the recorded values, and what do you adjust if it is exceeded?
+  answer: If the highest and lowest recorded values differ by more than 0.002 (0.05 mm), measure and adjust the 3/8-24" x 2" setscrew in the ATP arm.
+  must_contain: ["0.002", "3/8-24"]
+  source_docs: [MFG-005_haas_ngc_lathe_operator_s_manual_2020_edition.pdf]
+  failure_type: chunk_cut
+  answerable: true
+- id: M07
+  question: What batteries do the Renishaw OMP40 spindle probe and the OTS table probe use?
+  answer: 3.6V lithium 1/2 AA batteries (Haas part 99-43553).
+  must_contain: ["3.6V", "1/2 AA"]
+  source_docs: [MFG-007_haas_wireless_intuitive_probing_system_wips_operator_s_manua.pdf]
+  failure_type: doc_says
+  answerable: true
+- id: M08
+  question: What can be used instead of a calibration ring to calibrate the WIPS work probe?
+  answer: A bored hole of known diameter in a fixture; any ring or bored hole works as long as the diameter is known.
+  must_contain: ["bored hole"]
+  source_docs: [MFG-007_haas_wireless_intuitive_probing_system_wips_operator_s_manua.pdf]
+  failure_type: dense_spec
+  answerable: true
+- id: M09
+  question: What does M90 do with Setting 276 and variable #10709, and which alarm follows?
+  answer: M90 enables fixture clamp input monitoring when Setting 276 has a valid input number; if #709 or #10709 = 1 and the spindle is commanded on, alarm 973 Fixture Clamp Incomplete.
+  must_contain: ["973", "Fixture Clamp Incomplete"]
+  source_docs: [MFG-005_haas_ngc_lathe_operator_s_manual_2020_edition.pdf]
+  failure_type: chunk_cut
+  answerable: true
+- id: M10
+  question: What do WIPS alarms 1082 and 1089 mean?
+  answer: 1082 Tool Out of Range (cutter size exceeds the maximum set in #590); 1089 No Tool Length Active (G43 or G44 must be active before the cycle).
+  must_contain: ["Tool Out of Range", "No Tool Length Active"]
+  source_docs: [MFG-007_haas_wireless_intuitive_probing_system_wips_operator_s_manua.pdf]
+  failure_type: chunk_cut
+  answerable: true
+- id: M11
+  question: What are the probable causes when the HRT display reads Indr dn?
+  answer: The platter is not fully up (HRT320FB only), which can be caused by low air pressure; check air pressure (60 psi minimum) and check platter clearance or excessive workpiece weight.
+  must_contain: ["60", "platter"]
+  source_docs: [MFG-008_haas_hrt_series_programmable_rotary_table_operator_s_manual.pdf]
+  failure_type: table
+  answerable: true
+- id: M13
+  question: What are the four G76 threading options P1 to P4, and what does Setting 232 set?
+  answer: P1 single edge constant amount, P2 double edge constant amount, P3 single edge constant depth, P4 double edge constant depth; Setting 232 is the G76 default P code.
+  must_contain: ["Single edge", "Double edge", "Default P"]
+  source_docs: [MFG-005_haas_ngc_lathe_operator_s_manual_2020_edition.pdf]
+  failure_type: doc_says
+  answerable: true
+- id: M14
+  question: What are the G105 arguments I, J, K, P and R?
+  answer: I initial push length (#3101), J part length plus cutoff (#3100), K minimum clamping length (#3102), P cutoff subprogram, R spindle orientation for a new bar.
+  must_contain: ["#3101", "#3100", "#3102", "cutoff subprogram"]
+  source_docs: [MFG-005_haas_ngc_lathe_operator_s_manual_2020_edition.pdf]
+  failure_type: chunk_cut
+  answerable: true
+- id: M15
+  question: On the HRT RS-232 interface, which parameters must match the PC, and why must Parameter 12 be 3?
+  answer: Parameters 26 (RS-232 speed) and 33 (X-on/X-off) must match; Parameter 12 = 3 coordinates mill and controller motion and prevents the Aux. axis position mismatch alarm 355 in handle jog.
+  must_contain: ["26", "33", "355"]
+  source_docs: [MFG-008_haas_hrt_series_programmable_rotary_table_operator_s_manual.pdf]
+  failure_type: params
+  answerable: true
+- id: M16
+  question: How does the HRT home after a restart, and what does Parameter 27 control?
+  answer: The motor turns slowly clockwise until the home proximity switch trips, then backs up to the first Z pulse; Parameter 27 sets the home switch options (add 256 to reverse direction, 2 homes at the first Z pulse).
+  must_contain: ["Z pulse", "256"]
+  source_docs: [MFG-008_haas_hrt_series_programmable_rotary_table_operator_s_manual.pdf]
+  failure_type: doc_says
+  answerable: true
+- id: M18
+  question: What coupling does the HRT320FB use, how far does its platter lift, and what can it not be used with?
+  answer: A facegear (Hirth coupling); the platter lifts .070" during indexing; it cannot be used as a full fourth axis or with a tailstock.
+  must_contain: ["Hirth", ".070", "tailstock"]
+  source_docs: [MFG-008_haas_hrt_series_programmable_rotary_table_operator_s_manual.pdf]
+  failure_type: dense_spec
+  answerable: true
+- id: M19
+  question: In the lathe manual's M96 example, which block loops back if spare input 27 is 0?
+  answer: N90 M96 P10 Q27 (loop to N10 if spare input #27 is 0).
+  must_contain: ["P10 Q27"]
+  source_docs: [MFG-005_haas_ngc_lathe_operator_s_manual_2020_edition.pdf]
+  failure_type: code
+  answerable: true
+- id: M20
+  question: What is the step-by-step worm gear disassembly procedure in the Haas rotary interactive service manual?
+  answer: Not found in the documents.
+  must_contain: []
+  source_docs: []
+  failure_type: unanswerable
+  answerable: false

@@ -86,6 +86,9 @@ class RetrievalConfig(_Strict):
     # decline_threshold), as "closest passages". None: show none.
     related_threshold: float | None = None
     related_max: int = Field(default=3, ge=0)
+    # M12.1: each passage sent to the LLM also brings this many passages before and after it (same document),
+    # so a procedure, list or table cut at a passage boundary reaches the model whole. 0 = off.
+    neighbours: int = Field(default=0, ge=0, le=3)
 
     @model_validator(mode="after")
     def _default_level_is_known(self) -> "RetrievalConfig":

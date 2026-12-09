@@ -237,6 +237,7 @@ class QueryPipeline:
         if top[0].rerank_score < threshold:
             return self._with_related(self._decline(question, LOW_SCORE, debug), top)
 
+        top = self._with_neighbours(top)  # M12.1: the passages around each hit go to the LLM with it
         parsed = self._answerer.answer(question, top)
         if parsed.invalid:
             debug["invalid_citations"] = parsed.invalid
@@ -250,6 +251,11 @@ class QueryPipeline:
         citations = [_citation(n, top[n - 1]) for n in parsed.cited]
         evidence = source_blocks(top, self._config.answer.max_chunk_chars)
         return Answer(question, True, parsed.text, citations, debug=debug, evidence=evidence)
+
+    def _with_neighbours(self, top: list[Candidate]) -> list[Candidate]:
+        n = self._config.retrieval.neighbours
+        expand = getattr(self._retriever, "expand", None)
+        return expand(top, n) if n and expand else top
 
     def find_candidates(self, question: str, access_level: str) -> "Found":
         """Steps 1–3: codes in the question, then retrieval (skipped when every code is unknown)."""
