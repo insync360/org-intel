@@ -277,7 +277,7 @@ function JobPanel({ job, level }: { job: Job | null; level: string }) {
           </li>
         ))}
       </ol>
-      <p className="small muted">{jobDetail(job)}{job.pages ? ` · ${job.pages} pages` : ''}</p>
+      <p className="small muted">{jobDetail(job)}{job.pages ? ` ${job.pages} page${job.pages === 1 ? '' : 's'}.` : ''}</p>
     </section>
   )
 }

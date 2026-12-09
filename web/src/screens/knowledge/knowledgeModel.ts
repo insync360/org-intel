@@ -81,7 +81,7 @@ export function jobDetail(job: Job): string {
   if (job.status === 'done' && job.result) {
     const r = { ...job.result, doc_no: job.result.doc_no || docNoFromFile(job.result.source || job.file) }
     if (r.status === 'skipped') return `${r.doc_no} is already in the register with the same content, so nothing new was stored.`
-    return `${r.doc_no} stored as ${r.doc_type}: ${r.passages} passages, ${r.fact_rows} fact rows${r.summarized ? ', a summary' : ''}.`
+    return `${r.doc_no} stored as ${typeLabel(r.doc_type)}: ${r.passages} passages, ${r.fact_rows} fact rows${r.summarized ? ', a summary' : ''}.`
   }
   const latest = [...job.stages].reverse().find((s) => s.status !== 'waiting' && s.detail)
   return latest?.detail ?? 'Queued.'

@@ -69,3 +69,10 @@ describe('M12.1: sizes and time left', () => {
       + ' You can leave this page or close the browser: the server keeps going.')
   })
 })
+
+describe('M12.1: the result line', () => {
+  it('names the type in words ("Other", not "default")', () => {
+    const done = job({ status: 'done', result: { status: 'ingested', source: 'MFG-006.pdf', doc_no: 'MFG-006', doc_type: 'default', passages: 2, fact_rows: 0, summarized: true } })
+    expect(jobDetail(done)).toBe('MFG-006 stored as Other: 2 passages, 0 fact rows, a summary.')
+  })
+})

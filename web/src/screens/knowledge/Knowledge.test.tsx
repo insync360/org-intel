@@ -75,7 +75,7 @@ describe('Knowledge', () => {
     fireEvent.change(screen.getByLabelText('Choose PDFs'), { target: { files: [file] } })
     expect((await screen.findAllByText(/Extracting facts · about 3 min left/, {}, { timeout: 3000 })).length).toBeGreaterThan(0)
     expect(screen.getByRole('status')).toHaveTextContent(/1 being read · all done in about 3 min\. You can leave this page/)
-    expect(await screen.findByText(/QC-2026-12 stored as qc_report: 9 passages, 6 fact rows, a summary/, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(await screen.findByText(/QC-2026-12 stored as QC report: 9 passages, 6 fact rows, a summary/, {}, { timeout: 3000 })).toBeInTheDocument()
     await waitFor(() => expect(calls.filter((c) => c.startsWith('GET /api/documents')).length).toBe(2))
     expect(sent.map((x) => x.url)).toEqual(['/api/documents'])
   })
