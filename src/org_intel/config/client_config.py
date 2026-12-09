@@ -260,7 +260,7 @@ class GraphConfig(_Strict):
     contracts: GraphContracts
     min_match_word: int = Field(default=4, gt=0)  # rule 3: a component-name word this long must be in `supplies`
     extraction: GraphExtractionConfig = GraphExtractionConfig()  # M12.1
-    max_nodes: int = Field(default=150, gt=0)  # M12.1: the best-linked entities shown, so a big library stays readable
+    max_nodes: int = Field(default=80, gt=0)  # M12.1: the best-linked entities shown, so a big library stays readable
 
 
 class ExampleQuestion(_Strict):

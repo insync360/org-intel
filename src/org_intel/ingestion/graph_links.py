@@ -11,6 +11,7 @@ A window the model refuses (safety screening) or can't answer is skipped: the gr
 """
 
 import math
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -25,8 +26,10 @@ GRAPH_PROMPT = """From this part of a company document, list the entities it nam
 Entity types (use only these): {types}.
 
 Rules:
-- Only entities and links the text states. Use the names as written (a model number, part code or standard number
-  is a good name). No pronouns, no generic words like "the machine" or "this manual".
+- Only NAMED entities the text states: a model number, part code, product name, company, standard number or named
+  procedure (for example "Haas ST-20", "TSC pump", "ISO 9001", "SOP-QA-001"). Use the names as written.
+- Never an amount, value, date or duration ("28 Nm", "12 months", "6 bar"), a step ("Step 5"), or a generic word
+  ("the machine", "parts", "cracks", "operator").
 - "relation" is a short verb phrase, at most 4 words, read from "from" to "to" (for example "uses", "part of",
   "made of", "supplied by", "requires", "complies with", "is checked with").
 - At most {max_links} links, the most important first.
@@ -52,6 +55,25 @@ def windows(doc: Document, max_chars: int, window_chars: int) -> list[str]:
     return [text[round(i * step):round(i * step) + window_chars] for i in range(count)]
 
 
+_UNITS = ("%", "°", "nm", "n·m", "mm", "cm", "m", "km", "in", "inch", "inches", "ft", "kg", "g", "lb", "lbs", "bar",
+          "psi", "kpa", "mpa", "pa", "v", "a", "w", "kw", "hz", "rpm", "s", "sec", "seconds", "min", "minutes", "h",
+          "hours", "days", "weeks", "months", "years", "pieces", "pcs", "units", "cycles", "times", "l", "ml", "°c", "°f")
+_AMOUNT = re.compile(r"^[\d.,/×x-]+\s*(" + "|".join(re.escape(u) for u in _UNITS) + r")(\s|$)", re.IGNORECASE)
+_ENDS_IN_AMOUNT = re.compile(r"\s[\d.,]+\s*(" + "|".join(re.escape(u) for u in _UNITS) + r")$", re.IGNORECASE)
+_STEP = re.compile(r"^(step|section|chapter|page|figure|table|item)\s*\d", re.IGNORECASE)
+
+
+def good_name(name: str) -> bool:
+    """A named thing: has a capital letter or a digit, and is not an amount, a date, a step or a section number.
+    "4140 steel" and "Haas ST-20" pass; "12 months", "28 Nm", "Step 5", "cracks" and "according to" don't."""
+    if not (2 <= len(name) <= 80) or not re.search(r"[A-Z0-9]", name):
+        return False
+    if _STEP.match(name) or _AMOUNT.match(name) or _ENDS_IN_AMOUNT.search(name) or re.fullmatch(r"[\d\s.,%/:-]+", name):
+        return False
+    return True
+
+
+
 def _name(value: Any) -> str:
     return " ".join(str(value or "").split()).strip(" .,;:")
 
@@ -69,7 +91,7 @@ def parse_links(raw: str, entity_types: Iterable[str], limit: int) -> list[dict[
                "to_type": _name(item.get("to_type")).lower()}
         if row["from_type"] not in allowed or row["to_type"] not in allowed:
             continue
-        if not (2 <= len(row["from_name"]) <= 80 and 2 <= len(row["to_name"]) <= 80):
+        if not (good_name(row["from_name"]) and good_name(row["to_name"])):
             continue
         if not (2 <= len(row["relation"]) <= 40 and len(row["relation"].split()) <= 4):
             continue

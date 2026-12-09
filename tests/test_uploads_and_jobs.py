@@ -243,3 +243,12 @@ def test_graph_links_are_checked_and_merged() -> None:
     assert skipped == 1
     assert links == [{"from_name": "ST-20", "from_type": "machine", "relation": "uses", "to_name": "TSC pump",
                       "to_type": "component"}]
+
+
+@pytest.mark.parametrize("name, ok", [("Haas ST-20", True), ("4140 steel", True), ("ISO 9001", True), ("M16 tie-bolts", True),
+                                      ("12 months", False), ("28 Nm", False), ("Design pressure 10 bar", False),
+                                      ("Step 5", False), ("cracks", False), ("2026-03-01", False)])
+def test_only_named_things_become_graph_entities(name: str, ok: bool) -> None:
+    from org_intel.ingestion.graph_links import good_name
+
+    assert good_name(name) is ok

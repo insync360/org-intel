@@ -32,7 +32,7 @@ export function GraphView({ graph }: { graph: Graph }) {
         <div className="legend">
           {types.map((t) => <span key={t}><Shape type={t} size={12} x={6} y={6} solo />{typeName(t)}</span>)}
           <span className="muted">
-            {view === 'network' ? 'Size shows how many links an entity has. ' : 'Read left to right. '}
+            {view === 'network' ? 'Size shows how many links an entity has; point at one to see its name. ' : 'Read left to right. '}
             {focusNode ? `Focused on ${shortLabel(focusNode)}: click it again to see everything.` : 'Click an entity to follow its path.'}
           </span>
         </div>
@@ -75,8 +75,12 @@ export function GraphView({ graph }: { graph: Graph }) {
 
 type ViewProps = { graph: Graph; focused: { nodes: Set<string>; links: Set<number> } | null; onPick: (id: string) => void }
 
+/** M12.1: in a big network only the best-linked entities carry a name; the others show theirs when lit. */
+const NAMED = 30
+
 function Network({ graph, focused, onPick }: ViewProps) {
   const layout = useMemo(() => layoutNetwork(graph, W, H), [graph])
+  const named = useMemo(() => new Set([...graph.nodes].sort((a, b) => b.links - a.links).slice(0, NAMED).map((n) => n.id)), [graph])
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="graph-svg" role="img" aria-label="Knowledge graph, network view">
       <Glow />
@@ -94,7 +98,7 @@ function Network({ graph, focused, onPick }: ViewProps) {
       })}
       {layout.nodes.map((n) => (
         <NodeMark key={n.id} node={n} x={n.x} y={n.y} size={n.r * 2} state={state(n.id, focused)} onPick={onPick}
-          label={shortLabel(n)} />
+          label={named.has(n.id) || state(n.id, focused) === 'on' ? clip(shortLabel(n), 28) : ''} />
       ))}
     </svg>
   )
@@ -157,7 +161,8 @@ function NodeMark({ node, x, y, size, state, onPick, label, sub }: {
     <g role="button" tabIndex={0} aria-label={node.label} aria-pressed={state === 'on'} className={`node ${state}`}
       onClick={() => onPick(node.id)} onKeyDown={key}>
       <Shape type={node.type} size={size} x={x} y={y} lit={state === 'on'} />
-      <text x={x} y={y + size / 2 + 15} textAnchor="middle" className="node-label">{label}</text>
+      <title>{node.label}</title>
+      {label && <text x={x} y={y + size / 2 + 15} textAnchor="middle" className="node-label">{label}</text>}
       {sub && <text x={x} y={y + size / 2 + 29} textAnchor="middle" className="node-sub">{sub}</text>}
     </g>
   )

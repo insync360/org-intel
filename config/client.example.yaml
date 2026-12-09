@@ -156,7 +156,7 @@ graph:                   # M8: GET /graph, built from the fact tables (a later N
     supplies: supplies
     details: [country, end_date, has_renewal_clause, has_warranty_clause, warranty_months]
   min_match_word: 4               # a component-name word at least this long must appear in the contract's scope
-  max_nodes: 150                  # M12.1: only the best-linked entities are drawn, so a big library stays readable
+  max_nodes: 80                   # M12.1: only the best-linked entities are drawn, so a big library stays readable
   extraction:                     # M12.1: the model lists entities and links of ANY document at ingestion (doc_links)
     enabled: true
     model: llm_light

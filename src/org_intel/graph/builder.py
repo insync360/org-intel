@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from org_intel.config.client_config import GraphConfig
+from org_intel.ingestion.graph_links import good_name
 
 MACHINE, PART, COMPONENT, SUPPLIER, CONTRACT = "machine", "part", "component", "supplier", "contract"
 HAS_DEFECTS_ON, USES, SUPPLIED_BY, UNDER_CONTRACT = "has_defects_on", "uses", "supplied_by", "under_contract"
@@ -131,6 +132,8 @@ def _add_document_links(g: Graph, rows: list[dict[str, Any]]) -> None:
     ("machine CNC-07") becomes the same node, so the two kinds of graph join up."""
     for row in rows:
         if not all(row.get(c) for c in ("from_name", "from_type", "to_name", "to_type")):
+            continue
+        if not (good_name(row["from_name"]) and good_name(row["to_name"])):  # also cleans links stored earlier
             continue
         a = g.node(row["from_type"], row["from_name"], row["source"])
         b = g.node(row["to_type"], row["to_name"], row["source"])
