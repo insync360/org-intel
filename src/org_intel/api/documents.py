@@ -25,6 +25,8 @@ class DocumentStore(Protocol):
 
     def document_visible(self, source: str, access_levels: list[str]) -> bool: ...
 
+    def document_summaries(self, access_levels: list[str], limit: int) -> list[dict[str, Any]]: ...  # M12.1 intro
+
     def fact_rows(self, table: str, access_levels: list[str]) -> list[dict[str, Any]]: ...  # the graph (Part C)
 
 

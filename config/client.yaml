@@ -139,6 +139,15 @@ suggestions:             # M12: after an answer, follow-up questions the cited p
   max_source_chars: 6000
   request_options: { chat_template_kwargs: { enable_thinking: false } }
 
+intro:                   # M12.1: Ask page starter questions + the subtitle under the brand, from the documents themselves
+  enabled: true
+  model: llm_light
+  questions: 5
+  max_tokens: 600
+  max_docs: 30                    # newest documents read (title + summary); one cached call per document set and level
+  summary_chars: 300
+  request_options: { chat_template_kwargs: { enable_thinking: false } }
+
 uploads:                 # M8: POST /documents (the Knowledge page's "Add documents")
   max_mb: null                    # no size limit per file (set a number of MB to refuse bigger files with HTTP 413)
   min_free_mb: 2048               # ... but an upload that would leave the disk with less than this free is refused (507)

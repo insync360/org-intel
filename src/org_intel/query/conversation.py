@@ -10,6 +10,7 @@ Both are one small, fast model call (llm_light, reasoning off), cached like ever
 """
 
 from collections import Counter
+from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Any
 
@@ -110,3 +111,82 @@ class Suggester:
         except Exception:  # noqa: BLE001 - suggestions are a nicety: never fail an answer because of them
             return []
         return parse_suggestions(raw, question, self._limit)
+
+
+INTRO_PROMPT = """These documents are in a company knowledge base (latest revision of each, with a short summary):
+{documents}
+
+From these documents only, write:
+- "site": what this collection is about, in at most 6 words (a company, plant, product family or topic NAMED in the
+  documents, for example "Haas CNC machine manuals"). Never invent a company name.
+- "about": one sentence of at most 20 words saying what people can ask about here.
+- "questions": {n} short questions (under 15 words, ending with "?") that THESE documents answer, each about a
+  different document where possible, naming the machine, part, procedure or document instead of saying "it".
+
+Reply with JSON only: {{"site": "...", "about": "...", "questions": ["...", "..."]}}"""
+
+
+@dataclass(frozen=True)
+class Intro:
+    """M12.1: what the Ask page opens with: a subtitle, one line about the documents, starter questions."""
+
+    site: str
+    about: str
+    questions: list[str]
+    documents: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"site": self.site, "about": self.about, "questions": self.questions, "documents": self.documents}
+
+
+def documents_text(documents: list[dict[str, Any]], summary_chars: int) -> str:
+    lines = []
+    for d in documents:
+        summary = " ".join(str(d.get("summary") or "").split())[:summary_chars]
+        lines.append(f"- {d.get('doc_no')} ({d.get('doc_type') or 'other'}): {d.get('title') or ''}. {summary}".rstrip())
+    return "\n".join(lines)
+
+
+def fallback_intro(documents: list[dict[str, Any]], limit: int) -> Intro:
+    """No model (or it failed): plain questions built from the document numbers, always true to the documents."""
+    questions = [f"What does {d.get('doc_no')} cover?" for d in documents[:limit] if d.get("doc_no")]
+    about = f"Ask about the {len(documents)} document{'s' if len(documents) != 1 else ''} in the knowledge base."
+    return Intro("", about, questions, len(documents))
+
+
+def parse_intro(raw: str, documents: list[dict[str, Any]], limit: int) -> Intro:
+    fallback = fallback_intro(documents, limit)
+    text = strip_think(raw)
+    data = find_json_object(text) or {}
+    data = data if isinstance(data, dict) else {}
+    site = " ".join(str(data.get("site") or "").split()).strip(" .")
+    about = " ".join(str(data.get("about") or "").split())
+    questions = parse_suggestions(text, "", limit)
+    return Intro(site if len(site) <= 60 else "", about if 0 < len(about) <= 200 else fallback.about,
+                 questions or fallback.questions, len(documents))
+
+
+class IntroWriter:
+    """One light model call per document set: the prompt holds the titles and summaries, so an upload or a removal
+    gives a new prompt. The same set is answered from memory (and the model call is cached on disk anyway)."""
+
+    def __init__(self, llm: ChatClient, limit: int, max_tokens: int, summary_chars: int,
+                 request_options: dict[str, Any] | None = None) -> None:
+        self._llm, self._limit, self._max_tokens = llm, limit, max_tokens
+        self._summary_chars, self._options = summary_chars, dict(request_options or {})
+        self._seen: dict[str, Intro] = {}
+
+    def write(self, documents: list[dict[str, Any]]) -> Intro:
+        if not documents:
+            return Intro("", "", [], 0)
+        prompt = INTRO_PROMPT.format(documents=documents_text(documents, self._summary_chars), n=self._limit)
+        if prompt in self._seen:
+            return self._seen[prompt]
+        try:
+            raw = self._llm.chat([Message("user", prompt)], temperature=0, max_tokens=self._max_tokens, **self._options)
+        except Exception:  # noqa: BLE001 - the page must open even when the model is down (not remembered)
+            return fallback_intro(documents, self._limit)
+        intro = self._seen[prompt] = parse_intro(raw, documents, self._limit)
+        if len(self._seen) > 50:
+            self._seen.pop(next(iter(self._seen)))
+        return intro

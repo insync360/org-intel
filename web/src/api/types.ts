@@ -4,6 +4,9 @@ export type Role = { label: string; access_level: string }
 export type OpenItem = { item: string; fix: string; status: string; failure_type: string | null; question: string | null }
 export type ExampleQuestion = { text: string; shows: string }
 
+/** M12.1: GET /app/intro. documents null: written from config (intro switched off). */
+export type Intro = { site: string; about: string; questions: string[]; documents: number | null }
+
 export type AppConfig = {
   brand: string
   site: string

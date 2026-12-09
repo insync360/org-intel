@@ -148,6 +148,19 @@ class ConversationConfig(_Strict):
     request_options: dict[str, Any] = {}
 
 
+class IntroConfig(_Strict):
+    """M12.1: the Ask page's starter questions and the subtitle under the brand, written by the model from the
+    documents the person may see (cached: one call per document set and access level)."""
+
+    enabled: bool = False
+    model: ModelName = "llm_light"
+    questions: int = Field(default=5, gt=0, le=10)
+    max_tokens: int = Field(default=600, gt=0)
+    max_docs: int = Field(default=30, gt=0)  # newest documents the prompt reads (titles and summaries)
+    summary_chars: int = Field(default=300, gt=0)  # of each summary
+    request_options: dict[str, Any] = {}
+
+
 class SuggestionsConfig(_Strict):
     """M12: after an answer, up to `max` follow-up questions the cited passages can answer."""
 
@@ -312,6 +325,7 @@ class ClientConfig(_Strict):
     chats: ChatsConfig = ChatsConfig()
     conversation: ConversationConfig = ConversationConfig()
     suggestions: SuggestionsConfig = SuggestionsConfig()
+    intro: IntroConfig = IntroConfig()
 
     @model_validator(mode="after")
     def _eval_level_is_known(self) -> "ClientConfig":

@@ -46,6 +46,9 @@ class FakeDocStore:
     def document_visible(self, source, access_levels):
         return any(d["source"] == source and d["access_level"] in access_levels for d in DOCS)
 
+    def document_summaries(self, access_levels, limit):
+        return [d | {"summary": f"About {d['doc_no']}."} for d in DOCS if d["is_latest"] and d["access_level"] in access_levels][:limit]
+
 
 @pytest.fixture
 def config() -> ClientConfig:
@@ -263,3 +266,57 @@ def test_a_failed_upload_can_be_tried_again_from_the_file_on_the_server(client: 
     assert [(j["file"], j["status"]) for j in jobs] == [("SOP-QA-096.pdf", DONE)]  # the failed one was replaced
     assert calls == ["SOP-QA-096.pdf", "SOP-QA-096.pdf"]
     assert client.post(f"/jobs/{again.json()['job_id']}/retry", headers=H).status_code == 409  # only failed ones
+
+
+
+# --- M12.1: GET /app/intro --------------------------------------------------------------------------
+
+class EchoLlm:
+    def __init__(self, reply="") -> None:
+        self.prompts, self.reply = [], reply
+
+    def chat(self, messages, **options):
+        self.prompts.append(messages[0].content)
+        return self.reply
+
+
+def test_intro_is_written_from_the_documents_the_caller_may_see(client: TestClient) -> None:
+    from org_intel.api.app import get_intro_writer
+    from org_intel.query.conversation import IntroWriter
+
+    llm = EchoLlm('{"site": "Plant 2 quality documents", "about": "Ask about SOPs.", '
+                  '"questions": ["What does SOP-QA-001 Rev 2 change?", "not a question"]}')
+    writer = IntroWriter(llm, 5, 100, 50)  # one instance, as the app's lru_cache keeps it
+    app.dependency_overrides[get_intro_writer] = lambda: writer
+    internal = client.get("/app/intro", params={"access_level": "internal"}, headers=H).json()
+    assert internal == {"site": "Plant 2 quality documents", "about": "Ask about SOPs.",
+                        "questions": ["What does SOP-QA-001 Rev 2 change?"], "documents": 1}
+    assert "CTR-2026-009" not in llm.prompts[0]  # a document above the level never reaches the prompt
+    client.get("/app/intro", params={"access_level": "internal"}, headers=H)
+    assert len(llm.prompts) == 1  # the same documents: answered from memory
+    client.get("/app/intro", params={"access_level": "confidential"}, headers=H)
+    assert "CTR-2026-009" in llm.prompts[1]
+
+
+def test_intro_falls_back_to_plain_questions_and_to_config_when_off(client: TestClient, config) -> None:
+    from org_intel.api.app import get_intro_writer
+    from org_intel.query.conversation import IntroWriter
+
+    class Down:
+        def chat(self, messages, **options):
+            raise RuntimeError("model down")
+
+    app.dependency_overrides[get_intro_writer] = lambda: IntroWriter(Down(), 5, 100, 50)
+    down = client.get("/app/intro", params={"access_level": "internal"}, headers=H).json()
+    assert down["questions"] == ["What does SOP-QA-001 cover?"] and down["site"] == ""
+    app.dependency_overrides[get_intro_writer] = lambda: None
+    off = client.get("/app/intro", headers=H).json()
+    assert off["site"] == config.ui.site and off["questions"] == [q.text for q in config.ui.example_questions]
+
+
+def test_an_empty_knowledge_base_has_no_starter_questions() -> None:
+    from org_intel.query.conversation import IntroWriter
+
+    llm = EchoLlm()
+    assert IntroWriter(llm, 5, 100, 50).write([]).to_dict() == {"site": "", "about": "", "questions": [], "documents": 0}
+    assert llm.prompts == []

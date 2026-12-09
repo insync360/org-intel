@@ -6,7 +6,7 @@ from org_intel.clients.nvidia import NvidiaClients, build_nvidia_clients
 from org_intel.config.client_config import ClientConfig, load_client_config
 from org_intel.config.settings import Settings, get_nvidia_settings, get_settings
 from org_intel.query.answerer import Answerer
-from org_intel.query.conversation import ChatReplier, Suggester, catalog_text
+from org_intel.query.conversation import ChatReplier, IntroWriter, Suggester, catalog_text
 from org_intel.query.pipeline import QueryPipeline
 from org_intel.query.retriever import HybridRetriever
 from org_intel.query.rewriter import LlmRewriter
@@ -58,3 +58,14 @@ def build_query_app(settings: Settings | None = None, routing: bool | None = Non
                               tips.request_options)
     pipeline = QueryPipeline(retriever, clients.reranker, answerer, config, router, sql_route, rewriter, chat, suggester)
     return QueryApp(pipeline, store, clients, config, facts)
+
+
+def build_intro_writer(settings: Settings | None = None) -> IntroWriter | None:
+    """M12.1: the Ask page's starter questions and subtitle; None when config intro.enabled is false."""
+    settings = settings or get_settings()
+    intro = load_client_config(settings.client_config_path).intro
+    if not intro.enabled:
+        return None
+    clients = build_nvidia_clients(get_nvidia_settings())
+    return IntroWriter(getattr(clients, intro.model), intro.questions, intro.max_tokens, intro.summary_chars,
+                       intro.request_options)

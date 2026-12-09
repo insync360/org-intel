@@ -190,3 +190,12 @@ ui:                      # M7: the demo web page (./dev.ps1 ui); it calls POST /
     - { text: "What was the total number of defects from January to June 2026?", shows: "sql over 6 reports" }
     - { text: "What were the main quality issues in Q3 2026?", shows: "summaries / search" }
     - { text: "What is the welding current for WELD-05?", shows: "declines: unknown code" }
+
+intro:                   # M12.1: Ask page starter questions + the subtitle under the brand, from the documents themselves
+  enabled: true
+  model: llm_light
+  questions: 5
+  max_tokens: 600
+  max_docs: 30
+  summary_chars: 300
+  request_options: { chat_template_kwargs: { enable_thinking: false } }

@@ -221,6 +221,17 @@ class PostgresStore:
             names = [d.name for d in cur.description]
             return [dict(zip(names, row)) for row in cur.fetchall()]
 
+    def document_summaries(self, access_levels: list[str], limit: int) -> list[dict[str, Any]]:
+        """M12.1: the latest revision of each document the caller may see, newest first, with its summary: what the
+        Ask page's starter questions are written from. Read as the reader role."""
+        query = sql.SQL("SELECT doc_no, title, doc_type, department, summary FROM {} WHERE is_latest "
+                        "ORDER BY date DESC NULLS LAST, doc_no LIMIT %s").format(sql.Identifier(DOCUMENTS_TABLE))
+        with self._connect(read_only=True) as conn, conn.cursor() as cur:
+            self._enter_reader(cur, access_levels, latest_only=False, timeout_ms=5000)
+            cur.execute(query, [limit])
+            names = [d.name for d in cur.description]
+            return [dict(zip(names, row)) for row in cur.fetchall()]
+
     def document_visible(self, source: str, access_levels: list[str]) -> bool:
         """True if this file is stored and the caller may see it (any revision). Read as the reader role."""
         with self._connect(read_only=True) as conn, conn.cursor() as cur:

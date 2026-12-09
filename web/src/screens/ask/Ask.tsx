@@ -14,6 +14,7 @@ import {
 } from './askModel'
 import { ChatSidebar } from './ChatSidebar'
 import { useScreenNavigate } from '../../shell/KeepAlive'
+import { useIntro } from '../../intro'
 
 /**
  * Ask: saved chats in a sidebar, a conversation with memory, numbered citations, and the route each answer took.
@@ -22,6 +23,7 @@ import { useScreenNavigate } from '../../shell/KeepAlive'
 export function Ask() {
   const config = useConfig()
   const { me, level } = useAuth()
+  const { intro, loading: introLoading } = useIntro() // M12.1: starter questions from the documents themselves
   const { chatId } = useParams()
   const navigate = useScreenNavigate() // M12.1: a hidden Ask never pulls you back to it
   const [chats, setChats] = useState<ChatSummary[] | null>(null)
@@ -184,14 +186,20 @@ export function Ask() {
             ) : turns.length === 0 ? (
               <section className="empty">
                 <h1>New conversation</h1>
-                <p className="muted">Ask about SOPs, specifications, QC reports or contracts. You see what
+                <p className="muted">{intro?.about || 'Ask about the documents in the knowledge base.'} You see what
                   {' '}{/^[aeiou]/i.test(me.role) ? 'an' : 'a'} {me.role.toLowerCase()} may see ({level} documents and below). Follow-up questions keep the context of
                   this chat, and the chat is saved so you can come back to it.</p>
-                <div className="examples">
-                  {config.example_questions.map((q) => (
-                    <button key={q.text} type="button" className="btn-outline" onClick={() => void ask(q.text)}>{q.text}</button>
-                  ))}
-                </div>
+                {intro?.documents === 0 ? (
+                  <div className="notice">The knowledge base is empty.{me.admin ? ' Add documents on the Knowledge tab.' : ' An administrator can add documents.'}</div>
+                ) : introLoading ? (
+                  <p className="muted small">Reading the documents to suggest questions…</p>
+                ) : (
+                  <div className="examples">
+                    {(intro?.questions ?? []).map((q) => (
+                      <button key={q} type="button" className="btn-outline" onClick={() => void ask(q)}>{q}</button>
+                    ))}
+                  </div>
+                )}
               </section>
             ) : (
               turns.map((t, i) => (

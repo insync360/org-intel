@@ -263,6 +263,28 @@ def list_documents(access_level: str | None = None, department: str | None = Non
     return build_register(store, _levels(caller, access_level, config), department, doc_type, latest).to_dict()
 
 
+@lru_cache
+def get_intro_writer():
+    """M12.1: None when config intro.enabled is false. Tests replace this with a fake."""
+    from org_intel.query.factory import build_intro_writer
+
+    return build_intro_writer()
+
+
+@protected.get("/app/intro")
+def app_intro(access_level: str | None = None, caller: Caller = Depends(current_caller),
+              config: ClientConfig = Depends(get_config), store: DocumentStore = Depends(get_document_store),
+              writer=Depends(get_intro_writer)) -> dict:
+    """M12.1: the subtitle under the brand and the Ask page's starter questions, written from the documents this
+    person may see now: they change when documents are uploaded or removed, and never name a document above the
+    person's level."""
+    if writer is None:  # switched off: the fixed text from config, as before
+        return {"site": config.ui.site, "about": "", "questions": [q.text for q in config.ui.example_questions],
+                "documents": None}
+    documents = store.document_summaries(_levels(caller, access_level, config), config.intro.max_docs)
+    return writer.write(documents).to_dict()
+
+
 @protected.post("/documents", status_code=202, dependencies=[Depends(require_admin)])
 def upload_document(file: UploadFile = File(...), config: ClientConfig = Depends(get_config),
                     settings: Settings = Depends(get_settings), runner: JobRunner = Depends(get_job_runner)) -> dict:

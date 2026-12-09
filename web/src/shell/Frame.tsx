@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/auth'
 import { useConfig } from '../config'
+import { useIntro } from '../intro'
 import { tabOf, useTabPaths } from './KeepAlive'
 
 export const TABS = [
@@ -16,6 +17,8 @@ const ADMIN_TAB = { to: '/admin', label: 'Admin' }
 export function Frame({ headerRight, children }: { headerRight?: ReactNode; children: ReactNode }) {
   const config = useConfig()
   const { me } = useAuth()
+  const { intro } = useIntro() // M12.1: the subtitle describes the documents actually in the knowledge base
+  const subtitle = intro ? (intro.documents === 0 ? 'No documents yet' : intro.site) : ''
   const tabs = me.admin ? [...TABS, ADMIN_TAB] : TABS
   const here = tabOf(useLocation().pathname)
   const remembered = useTabPaths() // M12.1: a tab link goes back to where you were on that tab
@@ -28,7 +31,7 @@ export function Frame({ headerRight, children }: { headerRight?: ReactNode; chil
         <header className="header">
           <div className="brand">
             <b>{config.brand}</b>
-            {config.site && <span>{config.site}</span>}
+            {subtitle && <span>{subtitle}</span>}
           </div>
           <nav className="tabs" aria-label="Sheets">
             {tabs.map((t) => {

@@ -7,6 +7,7 @@ import { useConfig } from '../../config'
 import type { Graph } from '../../graph/graphModel'
 import { GraphView } from '../../graph/GraphView'
 import { Frame } from '../../shell/Frame'
+import { useIntro } from '../../intro'
 import {
   ALL, bytes, capital, plainError, checkFile, distinct, docNoFromFile, duration, filterDocs, jobDetail, jobHeadline, queueSummary,
   STAGE_NAMES, timeLeft, totalsBoxes, typeLabel, type Filters,
@@ -22,7 +23,8 @@ export function Knowledge() {
   const register = useApi<Register>(`/documents?access_level=${top}&v=${version}`)
   const graph = useApi<Graph>(`/graph?access_level=${top}&v=${version}`)
   const [tab, setTab] = useState<'register' | 'graph'>('register')
-  const reload = () => setVersion((v) => v + 1)
+  const { refresh } = useIntro()
+  const reload = () => { setVersion((v) => v + 1); refresh() } // the Ask page's starter questions follow the documents
   const [removed, setRemoved] = useState<string | null>(null)
 
   async function remove(source: string) {
