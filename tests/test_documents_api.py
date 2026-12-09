@@ -220,3 +220,22 @@ def test_job_store_forgets_the_oldest_finished_jobs() -> None:
     store.add(Job("running", "b.pdf"))
     assert store.get("j0") is None and store.get("j1") is None and store.get("j3") is not None
     assert store.get("running") is not None
+
+
+# --- M12.1: any size, and the job list the page reads when it opens again ------------------------------------------
+
+def test_a_file_over_the_old_20_mb_limit_is_accepted(client: TestClient, runner: JobRunner, folders) -> None:
+    big = PDF + b"x" * (25 * 1024 * 1024)
+    r = client.post("/documents", files={"file": ("SOP-QA-099.pdf", big, "application/pdf")}, headers=H)
+    assert r.status_code == 202 and r.json()["estimate_seconds"] > 0
+    assert (folders[1] / "SOP-QA-099.pdf").stat().st_size == len(big)
+
+
+def test_jobs_lists_every_upload_newest_first(client: TestClient, runner: JobRunner) -> None:
+    for name in ("SOP-QA-097.pdf", "SOP-QA-098.pdf"):
+        client.post("/documents", files={"file": (name, PDF, "application/pdf")}, headers=H)
+    runner.wait()
+    jobs = client.get("/jobs", params={"kind": "upload"}, headers=H).json()["jobs"]
+    assert [j["file"] for j in jobs] == ["SOP-QA-098.pdf", "SOP-QA-097.pdf"]
+    assert all(j["status"] == DONE and j["kind"] == "upload" for j in jobs)
+    assert client.get("/jobs", params={"kind": "nonsense"}, headers=H).status_code == 422

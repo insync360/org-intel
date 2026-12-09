@@ -66,3 +66,30 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
   form.append('file', file)
   return (await (await call(path, { method: 'POST', body: form })).json()) as T
 }
+
+/** M12.1: upload one file with progress (fetch can't report upload progress, XMLHttpRequest can).
+ *  The file is streamed by the browser, so its size doesn't matter. `signal` cancels it. */
+export function apiUploadWithProgress<T>(path: string, file: File, onProgress: (sent: number, total: number) => void,
+  signal?: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', API_BASE + path)
+    xhr.withCredentials = true
+    xhr.responseType = 'text'
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total) }
+    xhr.onload = () => {
+      let body: { detail?: unknown } | null = null
+      try { body = JSON.parse(xhr.responseText) } catch { body = null }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(body as T)
+      if (xhr.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
+      const detail = typeof body?.detail === 'string' ? body.detail : xhr.statusText
+      reject(new ApiError(xhr.status, detail))
+    }
+    xhr.onerror = () => reject(new TypeError('network error'))
+    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
+    signal?.addEventListener('abort', () => xhr.abort())
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
+  })
+}

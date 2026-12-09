@@ -149,7 +149,7 @@ def test_app_config_has_the_client_facts_the_web_app_shows(client: TestClient) -
     assert {r["label"]: r["access_level"] for r in body["roles"]} == {
         "Quality engineer": "internal", "Procurement manager": "confidential", "Administrator": "confidential"}
     assert body["default_role"] == "Procurement manager"
-    assert body["uploads"] == {"max_mb": 20, "allowed_extensions": [".pdf"]}  # the Knowledge page checks files first
+    assert body["uploads"] == {"max_mb": None, "allowed_extensions": [".pdf"]}  # the Knowledge page checks files first
     assert body["models"] == {"facts_summary": "big", "router_sql_answer": "big", "rewrite": "small", "embed": "e",
                               "rerank": "r"}
     assert body["failure_type_labels"]["numbers"] == "Numbers and totals"

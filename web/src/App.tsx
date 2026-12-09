@@ -1,7 +1,8 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Route } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth/auth'
 import { ConfigProvider } from './config'
 import { Frame } from './shell/Frame'
+import { KeepAlive } from './shell/KeepAlive'
 import { Account } from './screens/Account'
 import { Admin } from './screens/admin/Admin'
 import { Ask } from './screens/ask/Ask'
@@ -26,7 +27,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <ConfigProvider>
-          <Routes>
+          <KeepAlive>
             <Route path="/" element={<Ask />} />
             <Route path="/c/:chatId" element={<Ask />} />
             <Route path="/knowledge" element={<Knowledge />} />
@@ -35,7 +36,7 @@ export default function App() {
             <Route path="/account" element={<Account />} />
             <Route path="/admin" element={<AdminOnly />} />
             <Route path="*" element={<NotFound />} />
-          </Routes>
+          </KeepAlive>
         </ConfigProvider>
       </AuthProvider>
     </BrowserRouter>

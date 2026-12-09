@@ -1,5 +1,5 @@
 """FastAPI app: GET /health (M0), POST /ask (M4; conversation memory M8), POST /ask/stream (M8 live trace),
-documents: GET/POST /documents, GET /jobs/{id}, GET /documents/{source}/file (M8);
+documents: GET/POST /documents, GET /jobs, GET /jobs/{id}, GET /documents/{source}/file (M8);
 proof and graph: GET /eval/runs, /eval/latest, /eval/compare, GET /graph (M8).
 
 Every endpoint except /health and POST /auth/login needs a caller (M12): a person signed in with the login cookie,
@@ -11,10 +11,12 @@ it (api/auth.py). The Swagger pages are off unless API_DOCS=true in .env.
 import json
 import queue
 import threading
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from functools import lru_cache
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -25,8 +27,8 @@ from org_intel.api import auth, chats, knowledge
 from org_intel.api.chats import get_chat_store, history_of, own_chat
 from org_intel.chats.store import Chat, ChatStore, title_from
 from org_intel.api.auth import Caller, current_caller, get_config, require_admin
-from org_intel.api.documents import DocumentStore, UploadRejected, build_register, check_upload, find_file
-from org_intel.api.jobs import InMemoryJobStore, JobRunner
+from org_intel.api.documents import DocumentStore, UploadRejected, build_register, count_pages, find_file, save_upload
+from org_intel.api.jobs import InMemoryJobStore, IngestTimer, JobRunner
 from org_intel.config.client_config import ClientConfig
 from org_intel.evaluation.proof import ResultsFolder, compare_view, run_view
 from org_intel.graph.builder import build_graph
@@ -39,10 +41,20 @@ from org_intel.query.trace import ERROR, CallbackTrace, TraceEvent
 from org_intel.stores.health import HealthCheck, default_checks
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """When the API starts (not in unit tests, which never start it): repair documents stored without an access level."""
+    try:
+        knowledge.queue_relabel(knowledge.get_knowledge_ops(), get_settings(), get_job_runner())
+    except Exception as exc:  # noqa: BLE001 - a repair must never stop the API from starting
+        print(f"Could not queue the access-level check: {type(exc).__name__}: {exc}")
+    yield
+
+
 def create_app(docs: bool) -> FastAPI:
     if docs:
-        return FastAPI(title="org-intel")
-    return FastAPI(title="org-intel", docs_url=None, redoc_url=None, openapi_url=None)
+        return FastAPI(title="org-intel", lifespan=lifespan)
+    return FastAPI(title="org-intel", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 def _docs_enabled() -> bool:
@@ -233,7 +245,9 @@ def _ingest(path: Path, on_stage: StageCallback) -> FileResult:
 
 @lru_cache
 def get_job_runner() -> JobRunner:
-    return JobRunner(InMemoryJobStore(get_config().uploads.jobs_kept), _ingest)
+    u = get_config().uploads
+    timer = IngestTimer(u.estimate_base_seconds, u.estimate_seconds_per_page, u.estimate_learn_from)
+    return JobRunner(InMemoryJobStore(u.jobs_kept), _ingest, timer)
 
 
 def _levels(caller: Caller, access_level: str | None, config: ClientConfig) -> list[str]:
@@ -250,21 +264,22 @@ def list_documents(access_level: str | None = None, department: str | None = Non
 
 
 @protected.post("/documents", status_code=202, dependencies=[Depends(require_admin)])
-async def upload_document(file: UploadFile = File(...), config: ClientConfig = Depends(get_config),
-                          settings: Settings = Depends(get_settings),
-                          runner: JobRunner = Depends(get_job_runner)) -> dict:
-    """Save one PDF to UPLOAD_DIR and ingest it in the background. Poll GET /jobs/{job_id} for the stages."""
-    limit = int(config.uploads.max_mb * 1024 * 1024)
-    content = await file.read(limit + 1)  # one byte over the limit is enough to refuse it
+def upload_document(file: UploadFile = File(...), config: ClientConfig = Depends(get_config),
+                    settings: Settings = Depends(get_settings), runner: JobRunner = Depends(get_job_runner)) -> dict:
+    """Save one PDF to UPLOAD_DIR (streamed to disk, any size) and queue its ingest. The queue lives on the server,
+    so closing the page doesn't stop it: GET /jobs lists every job, GET /jobs/{job_id} follows one."""
     try:
-        check_upload(file.filename or "", content, config.uploads)
+        path = save_upload(file.filename or "", file.file, settings.upload_dir, config.uploads)
     except UploadRejected as exc:
         raise HTTPException(exc.status, str(exc)) from exc
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
-    path = settings.upload_dir / (file.filename or "")
-    path.write_bytes(content)
-    job = runner.submit(path)
-    return {"job_id": job.id, "file": job.file, "status": job.status}
+    job = runner.submit(path, pages=count_pages(path))
+    return job.to_dict(runner.eta_of(job.id))
+
+
+@protected.get("/jobs", dependencies=[Depends(require_admin)])
+def list_jobs(kind: Literal["upload", "task"] | None = None, runner: JobRunner = Depends(get_job_runner)) -> dict:
+    """Every job the server remembers (running, queued, and the newest finished), newest first, with time estimates."""
+    return {"jobs": runner.list(kind)}
 
 
 @protected.get("/jobs/{job_id}", dependencies=[Depends(require_admin)])
@@ -272,7 +287,7 @@ def get_job(job_id: str, runner: JobRunner = Depends(get_job_runner)) -> dict:
     job = runner.get(job_id)
     if job is None:
         raise HTTPException(404, "No such job (jobs are kept in memory: an API restart forgets them)")
-    return job.to_dict()
+    return job.to_dict(runner.eta_of(job_id))
 
 
 @protected.get("/documents/{source}/file")

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { API_BASE, apiGet, apiSend, explain } from '../../api/client'
 import { askStream } from '../../api/sse'
 import type { Answer, ChatSummary, Citation, StoredMessage, TraceEvent } from '../../api/types'
@@ -13,6 +13,7 @@ import {
   withCitationMarks, type Turn,
 } from './askModel'
 import { ChatSidebar } from './ChatSidebar'
+import { useScreenNavigate } from '../../shell/KeepAlive'
 
 /**
  * Ask: saved chats in a sidebar, a conversation with memory, numbered citations, and the route each answer took.
@@ -22,7 +23,7 @@ export function Ask() {
   const config = useConfig()
   const { me, level } = useAuth()
   const { chatId } = useParams()
-  const navigate = useNavigate()
+  const navigate = useScreenNavigate() // M12.1: a hidden Ask never pulls you back to it
   const [chats, setChats] = useState<ChatSummary[] | null>(null)
   const [turns, setTurns] = useState<Turn[]>([])
   const [shown, setShown] = useState<number | null>(null)

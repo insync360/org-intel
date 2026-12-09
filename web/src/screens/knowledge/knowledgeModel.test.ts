@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Register } from '../../api/types'
 import documents from '../../test/fixtures/documents.json'
 import { job } from '../../test/job'
-import { checkFile, filterDocs, jobDetail, jobHeadline, totalsBoxes } from './knowledgeModel'
+import { bytes, checkFile, duration, filterDocs, jobDetail, jobHeadline, queueSummary, timeLeft, totalsBoxes } from './knowledgeModel'
 
 const register = documents as unknown as Register
 const LIMITS = { max_mb: 20, allowed_extensions: ['.pdf'] }
@@ -43,5 +43,26 @@ describe('knowledgeModel', () => {
     expect(checkFile(new File(['x'], 'SOP-QA-009.pdf'), LIMITS)).toBeNull()
     expect(checkFile(new File(['x'], 'notes.docx'), LIMITS)).toMatch(/only \.pdf/)
     expect(checkFile(new File([new Uint8Array(21 * 1024 * 1024)], 'big.pdf'), LIMITS)).toMatch(/larger than 20 MB/)
+  })
+})
+
+describe('M12.1: sizes and time left', () => {
+  it('no size limit when max_mb is null', () => {
+    expect(checkFile(new File([new Uint8Array(30 * 1024 * 1024)], 'big.pdf'), { max_mb: null, allowed_extensions: ['.pdf'] })).toBeNull()
+  })
+  it('durations read naturally', () => {
+    expect([duration(40), duration(200), duration(3600), duration(5000)])
+      .toEqual(['less than a minute', 'about 4 min', 'about 1 h', 'about 1 h 24 min'])
+    expect([bytes(1536), bytes(5_300_000), bytes(2.5e9)]).toEqual(['2 KB', '5.1 MB', '2.33 GB'])
+  })
+  it('a running job past its estimate says so instead of a wrong time', () => {
+    expect(timeLeft(job({ eta_seconds: 5, estimate_seconds: 60, seconds: 90 }))).toBe('taking longer than usual')
+    expect(timeLeft(job({ eta_seconds: 90, estimate_seconds: 60, seconds: 10 }))).toBe('about 2 min left')
+    expect(timeLeft(job({ status: 'done', eta_seconds: null }))).toBeNull()
+  })
+  it('the queue summary counts uploads and reading, and gives the time for all', () => {
+    expect(queueSummary([], 0)).toBeNull()
+    expect(queueSummary([job({ eta_seconds: 100 }), job({ status: 'queued', eta_seconds: 400 })], 2))
+      .toBe('2 uploading, 2 being read · all done in about 7 min after the uploads. You can leave this page: the server keeps going.')
   })
 })

@@ -61,6 +61,8 @@ ingestion:
     version:      'Rev:\s*(\S+)'
     date:         'Effective:\s*(\d{4}-\d{2}-\d{2})'
     access_level: 'Classification:\s*(\w+)'
+  # M12.1: a PDF without a Classification line (most of your own) is stored at this level; an unknown word -> the highest
+  default_access_level: internal
   # Lines removed before chunking: repeating page headers/footers and table header rows
   drop_lines:
     - '^Kestrel Thermal Components Ltd\.$'
@@ -138,9 +140,13 @@ suggestions:             # M12: after an answer, follow-up questions the cited p
   request_options: { chat_template_kwargs: { enable_thinking: false } }
 
 uploads:                 # M8: POST /documents (the Knowledge page's "Add documents")
-  max_mb: 20                      # bigger files are refused (HTTP 413)
+  max_mb: null                    # no size limit per file (set a number of MB to refuse bigger files with HTTP 413)
+  min_free_mb: 2048               # ... but an upload that would leave the disk with less than this free is refused (507)
   allowed_extensions: [".pdf"]    # only extensions an extractor can read
-  jobs_kept: 50                   # finished upload jobs remembered for GET /jobs/{id} (in memory)
+  jobs_kept: 50                   # finished upload jobs remembered for GET /jobs (in memory)
+  estimate_base_seconds: 15       # time estimate for a new document: base + per page x pages;
+  estimate_seconds_per_page: 4    # both are learned again from the last estimate_learn_from finished uploads
+  estimate_learn_from: 20
 
 accounts:                # M12: in-app login (users in Postgres, schema "app"; ./dev.ps1 users to manage them)
   session_days: 7                 # a login lasts this long; signing out ends it at once

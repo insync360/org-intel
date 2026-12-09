@@ -129,6 +129,14 @@ class PostgresStore:
                 columns = list(self._tables[table].columns)
                 self._insert(conn, table, [meta | {c: row.get(c) for c in columns} for row in rows])
 
+    def sources_without_level(self, access_levels: list[str]) -> list[str]:
+        """M12.1: files stored with no access level, or one the rules don't know. Nobody can see them (the reader role
+        filters on the level), so they need reading again. Runs as the table owner, who sees every row."""
+        with self._connect() as conn:
+            rows = conn.execute(sql.SQL("SELECT source FROM {} WHERE access_level IS NULL OR NOT (access_level = ANY(%s)) "
+                                        "ORDER BY source").format(self._table(DOCUMENTS_TABLE)), (access_levels,)).fetchall()
+        return [str(r[0]) for r in rows]
+
     def delete_document(self, source: str) -> None:
         """Remove one file's document row and fact rows (scripts/remove_document.py; tests clean up with this)."""
         with self._connect() as conn:

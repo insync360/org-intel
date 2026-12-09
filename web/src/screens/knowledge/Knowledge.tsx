@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { API_BASE, apiGet, apiSend, apiUpload, explain } from '../../api/client'
+import { API_BASE, apiGet, apiSend, apiUploadWithProgress, explain } from '../../api/client'
 import type { Job, Register } from '../../api/types'
 import { useApi } from '../../api/useApi'
 import { useAuth } from '../../auth/auth'
@@ -8,12 +8,12 @@ import type { Graph } from '../../graph/graphModel'
 import { GraphView } from '../../graph/GraphView'
 import { Frame } from '../../shell/Frame'
 import {
-  ALL, capital, checkFile, distinct, docNoFromFile, filterDocs, jobDetail, jobHeadline, STAGE_NAMES, totalsBoxes,
-  typeLabel, type Filters,
+  ALL, bytes, capital, checkFile, distinct, docNoFromFile, duration, filterDocs, jobDetail, jobHeadline, queueSummary,
+  STAGE_NAMES, timeLeft, totalsBoxes, typeLabel, type Filters,
 } from './knowledgeModel'
 
-/** How often an upload job is checked while it runs. */
-export const POLL_MS = 500
+/** How often the queue is read again while something in it is moving. */
+export const POLL_MS = 1000
 
 /** Knowledge: what the system holds, how a new document goes in, and the graph the facts make. */
 export function Knowledge() {
@@ -67,85 +67,142 @@ export function Knowledge() {
   )
 }
 
+type Sending = { id: number; file: File; sent: number; status: 'waiting' | 'sending' }
+
+/** Uploads (M12.1). The browser only sends the files, one after the other; the server keeps the queue and reads them
+ *  in the background. So the list comes from the server (GET /jobs): it is all still there after another tab, a
+ *  reload or a new sign-in, with a time estimate for each document and for the whole queue. */
 function Intake({ top, onDone }: { top: string; onDone: () => void }) {
   const config = useConfig()
-  const [queue, setQueue] = useState<File[]>([])
-  const [job, setJob] = useState<Job | null>(null)
+  const [sending, setSending] = useState<Sending[]>([])
+  const [jobs, setJobs] = useState<Job[]>([])
   const [problem, setProblem] = useState<string | null>(null)
   const [over, setOver] = useState(false)
+  const [tick, setTick] = useState(0) // bumped to read the queue again
   const input = useRef<HTMLInputElement>(null)
-  const running = useRef(false)
+  const nextId = useRef(1)
+  const doneSeen = useRef<Set<string> | null>(null) // finished jobs already counted (null until the first read)
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
     return () => { alive.current = false }
   }, [])
 
+  // Read the server's queue; while anything is moving, read it again every POLL_MS
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const controller = new AbortController()
+    apiGet<{ jobs: Job[] }>('/jobs?kind=upload', controller.signal)
+      .then(({ jobs: list }) => {
+        setJobs(list)
+        const finished = list.filter((j) => j.status === 'done').map((j) => j.job_id)
+        if (doneSeen.current && finished.some((id) => !doneSeen.current!.has(id))) onDone() // new documents are in
+        doneSeen.current = new Set(finished)
+        if (list.some((j) => j.status === 'queued' || j.status === 'running')) timer = setTimeout(() => setTick((t) => t + 1), POLL_MS)
+      })
+      .catch((e) => { if (!controller.signal.aborted) setProblem(explain(e)) })
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [tick])
+
   function add(files: FileList | null) {
     if (!files?.length) return
-    const ok: File[] = []
+    const ok: Sending[] = []
     const bad: string[] = []
     for (const f of Array.from(files)) {
       const why = checkFile(f, config.uploads)
       if (why) bad.push(why)
-      else ok.push(f)
+      else ok.push({ id: nextId.current++, file: f, sent: 0, status: 'waiting' })
     }
     setProblem(bad.length ? bad.join(' ') : null)
-    setQueue((q) => [...q, ...ok])
+    setSending((q) => [...q, ...ok])
   }
 
-  /** Upload one file, then follow its job every POLL_MS until it is done or failed. */
-  async function runOne(file: File) {
-    try {
-      const started = await apiUpload<{ job_id: string; file: string; status: Job['status'] }>('/documents', file)
-      if (!alive.current) return
-      setJob({ job_id: started.job_id, file: started.file, status: started.status, result: null, error: '', seconds: null,
-        stages: Object.keys(STAGE_NAMES).map((stage) => ({ stage, status: 'waiting', detail: '' })) })
-      for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS))
-        if (!alive.current) return
-        const next = await apiGet<Job>(`/jobs/${started.job_id}`)
-        if (!alive.current) return
-        setJob(next)
-        if (next.status === 'done' || next.status === 'failed') {
-          onDone()
-          return
-        }
-      }
-    } catch (error) {
-      if (alive.current) setProblem(`${file.name}: ${explain(error)}`)
-    }
-  }
-
-  // One file at a time: the head of the queue runs; when it finishes, the next one starts
+  // Send one file at a time; as soon as the server has it, the next one goes (it does not wait for the reading)
   useEffect(() => {
-    if (running.current || queue.length === 0) return
-    running.current = true
-    void runOne(queue[0]).finally(() => {
-      running.current = false
-      if (alive.current) setQueue((q) => q.slice(1))
-    })
-  }, [queue])
+    if (sending.some((s) => s.status === 'sending')) return
+    const next = sending.find((s) => s.status === 'waiting')
+    if (!next) return
+    const change = (c: Partial<Sending>) => setSending((q) => q.map((s) => (s.id === next.id ? { ...s, ...c } : s)))
+    change({ status: 'sending' })
+    apiUploadWithProgress<Job>('/documents', next.file, (sent) => { if (alive.current) change({ sent }) })
+      .then((job) => { if (alive.current) setJobs((list) => [job, ...list.filter((j) => j.job_id !== job.job_id)]) })
+      .catch((e) => { if (alive.current) setProblem(`${next.file.name}: ${explain(e).replace(/^\d+: /, '')}`) })
+      .finally(() => {
+        if (!alive.current) return
+        setSending((q) => q.filter((s) => s.id !== next.id))
+        setTick((t) => t + 1)
+      })
+  }, [sending])
+
+  // Closing or reloading the page would cut off a file still being sent (the server keeps everything it has)
+  const busy = sending.length > 0
+  useEffect(() => {
+    if (!busy) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [busy])
 
   const drop = (e: DragEvent) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }
+  const current = jobs.find((j) => j.status === 'running') ?? jobs.find((j) => j.status === 'queued') ?? jobs[0] ?? null
+  const summary = queueSummary(jobs, sending.length)
 
   return (
-    <div className="intake">
-      <div className={`dropzone${over ? ' over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }}
-        onDragLeave={() => setOver(false)} onDrop={drop}>
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="upload-icon">
-          <path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5" />
-        </svg>
-        <h2>Add documents</h2>
-        <p className="muted">Drop PDFs here or <button type="button" className="link" onClick={() => input.current?.click()}>browse</button>.
-          The file name sets the type, for example SOP-QA-006 or CTR-2026-030.</p>
-        <input ref={input} type="file" accept={config.uploads.allowed_extensions.join(',')} multiple hidden
-          aria-label="Choose PDFs" onChange={(e) => { add(e.target.files); e.target.value = '' }} />
-        {queue.length > 1 && <p className="muted small">{queue.length - 1} more waiting.</p>}
-        {problem && <p className="red small" role="alert">{problem}</p>}
+    <>
+      <div className="intake">
+        <div className={`dropzone${over ? ' over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }}
+          onDragLeave={() => setOver(false)} onDrop={drop}>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="upload-icon">
+            <path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5" />
+          </svg>
+          <h2>Add documents</h2>
+          <p className="muted">Drop PDFs here or <button type="button" className="link" onClick={() => input.current?.click()}>browse</button>,
+            as many and as large as you like. The file name sets the type, for example SOP-QA-006 or CTR-2026-030.</p>
+          <input ref={input} type="file" accept={config.uploads.allowed_extensions.join(',')} multiple hidden
+            aria-label="Choose PDFs" onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+          {problem && <p className="red small" role="alert">{problem}</p>}
+        </div>
+        <JobPanel job={current} level={top} />
       </div>
-      <JobPanel job={job} level={top} />
-    </div>
+      {(summary || jobs.length > 1 || sending.length > 0) && (
+        <section className="queue" aria-label="Upload queue">
+          {summary && <p className="small lime" role="status">{summary}</p>}
+          <ol className="queue-list">
+            {sending.map((s) => (
+              <li key={`s${s.id}`} className="queue-row sending">
+                <span className="mono">{docNoFromFile(s.file.name)}</span>
+                <span className="muted small">{bytes(s.file.size)}</span>
+                <span className="small">{s.status === 'sending'
+                  ? `Uploading ${Math.floor((100 * s.sent) / Math.max(s.file.size, 1))}% (${bytes(s.sent)} of ${bytes(s.file.size)})`
+                  : 'Waiting to upload'}</span>
+                <progress max={s.file.size} value={s.sent} aria-label={`${s.file.name} upload`} />
+              </li>
+            ))}
+            {jobs.map((j) => <QueueRow key={j.job_id} job={j} level={top} />)}
+          </ol>
+        </section>
+      )}
+    </>
+  )
+}
+
+function QueueRow({ job, level }: { job: Job; level: string }) {
+  const doc = job.result?.doc_no || docNoFromFile(job.file)
+  const done = job.status === 'done' && job.result
+  const left = timeLeft(job)
+  let state: string
+  if (job.status === 'done') state = `Done in ${duration(job.seconds ?? 0).replace('about ', '')}`
+  else if (job.status === 'failed') state = `Failed: ${job.error}`
+  else state = jobHeadline(job)
+  return (
+    <li className={`queue-row ${job.status}`}>
+      {done
+        ? <a className="mono" href={`${API_BASE}/documents/${encodeURIComponent(job.result!.source)}/file?access_level=${level}`} target="_blank" rel="noreferrer">{doc}</a>
+        : <span className="mono">{doc}</span>}
+      <span className="muted small">{job.pages ? `${job.pages} page${job.pages === 1 ? '' : 's'}` : ''}</span>
+      <span className={`small${job.status === 'failed' ? ' red' : ''}`}>{state}</span>
+      {left && job.status === 'queued' ? <span className="muted small">{left}</span> : <span />}
+    </li>
   )
 }
 
@@ -280,20 +337,36 @@ function DangerZone({ onDone }: { onDone: () => void }) {
   }, [])
   const busy = job?.status === 'queued' || job?.status === 'running'
 
+  /** Show a reset job's stages until it ends. */
+  async function follow(first: Job) {
+    let next = first
+    while (alive.current) {
+      setJob(next)
+      if (next.status === 'done' || next.status === 'failed') break
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+      next = await apiGet<Job>(`/jobs/${next.job_id}`)
+    }
+    if (alive.current) onDone()
+  }
+
+  // M12.1: a reset still running on the server (after a reload or another sign-in) shows here again
+  useEffect(() => {
+    apiGet<{ jobs: Job[] }>('/jobs?kind=task')
+      .then(({ jobs }) => {
+        const open = jobs.find((j) => j.status === 'queued' || j.status === 'running')
+        if (open && alive.current) void follow(open).catch(() => {})
+      })
+      .catch(() => {}) // only a convenience
+  }, [])
+
   async function start() {
     if (!mode) return
     setProblem(null)
     try {
-      let next = await apiSend<Job>('POST', '/admin/reset', { mode, confirm: word })
+      const started = await apiSend<Job>('POST', '/admin/reset', { mode, confirm: word })
       setMode(null)
       setWord('')
-      while (alive.current) {
-        setJob(next)
-        if (next.status === 'done' || next.status === 'failed') break
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS))
-        next = await apiGet<Job>(`/jobs/${next.job_id}`)
-      }
-      if (alive.current) onDone()
+      await follow(started)
     } catch (error) {
       if (alive.current) setProblem(explain(error).replace(/^\d+: /, ''))
     }

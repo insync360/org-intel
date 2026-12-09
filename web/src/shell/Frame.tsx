@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/auth'
 import { useConfig } from '../config'
+import { tabOf, useTabPaths } from './KeepAlive'
 
 export const TABS = [
   { to: '/', label: 'Ask' },
@@ -16,6 +17,8 @@ export function Frame({ headerRight, children }: { headerRight?: ReactNode; chil
   const config = useConfig()
   const { me } = useAuth()
   const tabs = me.admin ? [...TABS, ADMIN_TAB] : TABS
+  const here = tabOf(useLocation().pathname)
+  const remembered = useTabPaths() // M12.1: a tab link goes back to where you were on that tab
   return (
     <div className="page">
       <div className="frame">
@@ -28,11 +31,15 @@ export function Frame({ headerRight, children }: { headerRight?: ReactNode; chil
             {config.site && <span>{config.site}</span>}
           </div>
           <nav className="tabs" aria-label="Sheets">
-            {tabs.map((t) => (
-              <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
-                {t.label}
-              </NavLink>
-            ))}
+            {tabs.map((t) => {
+              const tab = tabOf(t.to)
+              const active = tab === here
+              return (
+                <Link key={t.to} to={remembered[tab] ?? t.to} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}>
+                  {t.label}
+                </Link>
+              )
+            })}
           </nav>
           <div className="header-right">
             {headerRight}

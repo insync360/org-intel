@@ -43,6 +43,17 @@ def clean_text(text: str, drop_lines: list[str]) -> str:
     return "\n".join(kept).strip()
 
 
+def access_level_for(found: str, config: ClientConfig) -> str:
+    """M12.1: every document gets a level the access rules know; an empty one would hide it from everybody.
+    No classification on page 1 -> the configured default. A word we don't know (e.g. "Restricted") -> the highest
+    level, so an unknown label never makes a document more visible than its author meant."""
+    levels = config.retrieval.access_levels
+    value = found.strip().lower()
+    if not value:
+        return config.ingestion.default_access_level or config.retrieval.default_access_level
+    return value if value in levels else levels[-1]
+
+
 def enrich(doc: Document, config: ClientConfig) -> Document:
     """Fill the metadata fields of `doc` and strip header/footer lines from its pages."""
     first_page = doc.pages[0].text if doc.pages else ""
@@ -53,7 +64,7 @@ def enrich(doc: Document, config: ClientConfig) -> Document:
     doc.doc_no = header.get("doc_no") or doc.path.stem  # no header: the file name identifies it
     doc.version = header.get("version", "")
     doc.date = header.get("date", "")
-    doc.access_level = header.get("access_level", "").lower()
+    doc.access_level = access_level_for(header.get("access_level", ""), config)
     doc.pages = [Page(p.number, clean_text(p.text, config.ingestion.drop_lines)) for p in doc.pages]
     return doc
 

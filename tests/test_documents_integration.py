@@ -99,3 +99,20 @@ def test_upload_job_register_and_file(store, tmp_path: Path) -> None:
         store.delete_document(UPLOAD)
         _ingest_app().store.delete_document(UPLOAD)
         (settings.upload_dir / UPLOAD).unlink(missing_ok=True)
+
+
+def test_sources_without_level_finds_only_unknown_or_empty_levels(store) -> None:
+    """M12.1: the startup repair asks this; every sample has a known level, so a fake row is the only hit."""
+    from psycopg import sql
+
+    from org_intel.stores.postgres_store import DOCUMENTS_TABLE
+
+    levels = ["public", "internal", "confidential"]
+    assert "NOLEVEL-TEST.pdf" not in store.sources_without_level(levels)
+    with store._connect() as conn:
+        conn.execute(sql.SQL("INSERT INTO {} (source, doc_no, access_level) VALUES ('NOLEVEL-TEST.pdf', 'NOLEVEL-TEST', '')")
+                     .format(store._table(DOCUMENTS_TABLE)))
+    try:
+        assert "NOLEVEL-TEST.pdf" in store.sources_without_level(levels)
+    finally:
+        store.delete_document("NOLEVEL-TEST.pdf")

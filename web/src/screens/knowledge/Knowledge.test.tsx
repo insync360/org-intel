@@ -7,25 +7,27 @@ import graph from '../../test/fixtures/graph.json'
 import { ENGINEER, mockApi, renderAt } from '../../test/render'
 import { Knowledge } from './Knowledge'
 import { job } from '../../test/job'
+import { fakeXhr } from '../../test/fakeXhr'
 
-/** fetch: GET /documents, /graph and /jobs/j1 (the job goes through `steps`), POST /documents starts j1. */
-function mockKnowledge(steps: Job[] = []) {
-  let polls = 0
+/** fetch: GET /documents, /graph, and the server's queue GET /jobs?kind=upload, which goes through `lists`
+ *  (one per read, the last one repeating). Uploads go through the fake XMLHttpRequest. */
+function mockKnowledge(lists: Job[][] = [[]]) {
+  let reads = 0
   const calls: string[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://test')
-    calls.push(`${init?.method ?? 'GET'} ${url.pathname}`)
+    calls.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`)
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    if (url.pathname === '/api/documents' && init?.method === 'POST') return json({ job_id: 'j1', file: 'QC-2026-12.pdf', status: 'queued' })
     if (url.pathname === '/api/documents') return json(documents)
     if (url.pathname === '/api/graph') return json(graph)
-    if (url.pathname === '/api/jobs/j1') return json(steps[Math.min(polls++, steps.length - 1)])
+    if (url.pathname === '/api/jobs' && url.search === '?kind=upload') return json({ jobs: lists[Math.min(reads++, lists.length - 1)] })
+    if (url.pathname === '/api/jobs') return json({ jobs: [] })
     return new Response('{}', { status: 404 })
   }))
   return calls
 }
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Knowledge', () => {
   it('shows the totals and the register; superseded revisions are marked', async () => {
@@ -60,19 +62,34 @@ describe('Knowledge', () => {
     expect(screen.getByRole('img', { name: /path view/ })).toBeInTheDocument()
   })
 
-  it('an upload shows the seven stages live, then loads the register again', async () => {
-    const running = job()
-    const done = job({ status: 'done', stages: running.stages.map((s) => ({ ...s, status: 'done' })),
+  it('an upload is sent, then the queue on the server shows its stages and time left, then the register reloads', async () => {
+    const queued = job({ status: 'queued', eta_seconds: 200, estimate_seconds: 100, pages: 12, seconds: 0 })
+    const running = job({ eta_seconds: 150, estimate_seconds: 100, pages: 12 })
+    const done = job({ status: 'done', pages: 12, seconds: 95, stages: running.stages.map((s) => ({ ...s, status: 'done' })),
       result: { status: 'ingested', source: 'QC-2026-12.pdf', doc_no: 'QC-2026-12', doc_type: 'qc_report', passages: 9, fact_rows: 6, summarized: true } })
-    const calls = mockKnowledge([running, done])
+    const sent = fakeXhr(queued)
+    const calls = mockKnowledge([[], [running], [done]])
     renderAt(<Knowledge />, '/knowledge')
     await screen.findByRole('table')
     const file = new File(['%PDF-1.4'], 'QC-2026-12.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('Choose PDFs'), { target: { files: [file] } })
-    expect(await screen.findByText('Extracting facts', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect((await screen.findAllByText(/Extracting facts · about 3 min left/, {}, { timeout: 3000 })).length).toBeGreaterThan(0)
+    expect(screen.getByRole('status')).toHaveTextContent(/1 being read · all done in about 3 min\. You can leave this page/)
     expect(await screen.findByText(/QC-2026-12 stored as qc_report: 9 passages, 6 fact rows, a summary/, {}, { timeout: 3000 })).toBeInTheDocument()
-    await waitFor(() => expect(calls.filter((c) => c === 'GET /api/documents').length).toBe(2))
-    expect(calls).toContain('POST /api/documents')
+    await waitFor(() => expect(calls.filter((c) => c.startsWith('GET /api/documents')).length).toBe(2))
+    expect(sent.map((x) => x.url)).toEqual(['/api/documents'])
+  })
+
+  it('opening the page shows the queue the server already has (after another tab or a reload)', async () => {
+    const a = job({ job_id: 'a', file: 'SOP-QA-100.pdf', eta_seconds: 70, estimate_seconds: 60, pages: 4 })
+    const b = job({ job_id: 'b', file: 'SOP-QA-101.pdf', status: 'queued', eta_seconds: 4000, estimate_seconds: 3930, pages: 900, seconds: 0 })
+    const c = job({ job_id: 'c', file: 'SOP-QA-099.pdf', status: 'failed', error: 'no text found in the file', seconds: 2 })
+    mockKnowledge([[b, a, c]])
+    renderAt(<Knowledge />, '/knowledge')
+    const queue = await screen.findByRole('region', { name: 'Upload queue' })
+    expect(within(queue).getByRole('status')).toHaveTextContent('2 being read · all done in about 1 h 7 min.')
+    expect(within(queue).getByText('900 pages')).toBeInTheDocument()
+    expect(within(queue).getByText(/Failed: no text found/)).toBeInTheDocument()
   })
 
   it('a file the API would refuse is refused at once, without uploading', async () => {
@@ -97,7 +114,7 @@ describe('Knowledge: admin controls (M12)', () => {
 
   it('empties the knowledge base only after RESET is typed, then shows the stages', async () => {
     const fetch = mockApi({ '/documents': documents, '/graph': graph, 'POST /admin/reset': resetJob('running', 'waiting'),
-      '/jobs/r1': resetJob('done') })
+      '/jobs/r1': resetJob('done'), '/jobs': { jobs: [] } })
     renderAt(<Knowledge />, '/knowledge')
     const zone = await screen.findByRole('region', { name: 'Danger zone' })
     await userEvent.click(within(zone).getByRole('button', { name: 'Empty the knowledge base' }))
@@ -137,5 +154,18 @@ describe('Knowledge: admin controls (M12)', () => {
     mockApi({ '/documents': { ...documents, documents: [] }, '/graph': graph })
     renderAt(<Knowledge />, '/knowledge')
     expect(await screen.findByText('No documents yet')).toBeInTheDocument()
+  })
+})
+
+describe('Knowledge: a reset still running on the server (M12.1)', () => {
+  it('shows again when the page opens', async () => {
+    const running: Job = { job_id: 'r9', file: 'Restore the sample documents', status: 'running', result: null, error: '',
+      seconds: 40, kind: 'task', stages: [{ stage: 'clear', status: 'done', detail: '' }, { stage: 'files', status: 'done', detail: '' },
+        { stage: 'samples', status: 'running', detail: '' }] }
+    mockApi({ '/documents': documents, '/graph': graph, '/jobs?kind=task': { jobs: [running] }, '/jobs?kind=upload': { jobs: [] },
+      '/jobs/r9': running })
+    renderAt(<Knowledge />, '/knowledge')
+    const zone = await screen.findByRole('region', { name: 'Danger zone' })
+    expect(await within(zone).findByLabelText('Reset progress')).toHaveTextContent('Restore the sample documents')
   })
 })

@@ -5,10 +5,12 @@ register and the files: a user never learns that a document above their level ex
 """
 
 import re
+import shutil
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, BinaryIO, Protocol
 
 from org_intel.config.client_config import UploadsConfig
 
@@ -32,16 +34,73 @@ class UploadRejected(Exception):
         self.status = status
 
 
-def check_upload(name: str, content: bytes, rules: UploadsConfig) -> None:
-    """Refuse anything that isn't a sensibly named PDF within the size limit. Raises UploadRejected."""
+MB = 1024 * 1024
+CHUNK = MB  # an upload is copied to disk 1 MB at a time: a file of any size never sits in memory
+PDF_MAGIC = b"%PDF"
+
+
+def check_name(name: str, rules: UploadsConfig) -> None:
+    """Refuse a name with folders, odd characters or the wrong extension. Raises UploadRejected."""
     if not SAFE_NAME.fullmatch(name or "") or ".." in name:
         raise UploadRejected(400, "File name may only use letters, digits, '.', '_' and '-' (no folders)")
     if Path(name).suffix.lower() not in [e.lower() for e in rules.allowed_extensions]:
         raise UploadRejected(400, f"Only {', '.join(rules.allowed_extensions)} files can be added")
-    if len(content) > rules.max_mb * 1024 * 1024:
+
+
+def check_upload(name: str, content: bytes, rules: UploadsConfig) -> None:
+    """The same checks as `save_upload`, on bytes already in memory."""
+    check_name(name, rules)
+    if rules.max_mb is not None and len(content) > rules.max_mb * MB:
         raise UploadRejected(413, f"File is larger than {rules.max_mb:g} MB")
-    if not content.startswith(b"%PDF"):
+    if not content.startswith(PDF_MAGIC):
         raise UploadRejected(400, "The file is not a PDF (its content doesn't start with %PDF)")
+
+
+def free_bytes(folder: Path) -> int:
+    return shutil.disk_usage(folder).free
+
+
+def save_upload(name: str, source: BinaryIO, folder: Path, rules: UploadsConfig,
+                free: Callable[[Path], int] = free_bytes) -> Path:
+    """Copy an upload into `folder` in 1 MB pieces, checking it on the way. Raises UploadRejected.
+
+    - No size limit unless `uploads.max_mb` is set; instead the disk must keep `uploads.min_free_mb` free (507).
+    - It is written to a hidden `.part` file first and renamed when complete, so a half-sent file is never ingested.
+    """
+    check_name(name, rules)
+    head = source.read(len(PDF_MAGIC))
+    if head != PDF_MAGIC:
+        raise UploadRejected(400, "The file is not a PDF (its content doesn't start with %PDF)")
+    folder.mkdir(parents=True, exist_ok=True)
+    limit = rules.max_mb * MB if rules.max_mb is not None else None
+    reserve = rules.min_free_mb * MB
+    part = folder / f".{name}.part"
+    try:
+        with part.open("wb") as out:
+            out.write(head)
+            size = len(head)
+            while chunk := source.read(CHUNK):
+                size += len(chunk)
+                if limit is not None and size > limit:
+                    raise UploadRejected(413, f"File is larger than {rules.max_mb:g} MB")
+                if free(folder) - len(chunk) < reserve:
+                    raise UploadRejected(507, f"The server's disk is nearly full (it keeps {rules.min_free_mb} MB "
+                                              "free). Remove old documents or give the server a bigger disk.")
+                out.write(chunk)
+        return part.replace(folder / name)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+
+
+def count_pages(path: Path) -> int | None:
+    """Pages in a PDF, for the time estimate. None if it can't be read (the ingest will say why)."""
+    try:
+        from pypdf import PdfReader
+
+        return len(PdfReader(path).pages)
+    except Exception:  # noqa: BLE001 - only an estimate
+        return None
 
 
 def find_file(source: str, folders: list[Path]) -> Path | None:

@@ -3,21 +3,25 @@
 One worker thread runs one ingest at a time: simple, and it keeps us under the NVIDIA free tier's
 ~40 requests/minute. Jobs live in memory (`InMemoryJobStore`), so an API restart forgets them; the documents
 themselves are already stored. A database-backed `JobStore` can replace it later without touching the routes.
+
+M12.1: the server holds the whole queue, so it lives on when the page is closed or another tab is opened.
+GET /jobs lists every job with a time estimate (`IngestTimer`, learned from the uploads that finished).
 """
 
 import threading
 import time
 import uuid
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from org_intel.ingestion.pipeline import EMPTY, STAGES, WAITING, FileResult, StageCallback
+from org_intel.ingestion.pipeline import EMPTY, INGESTED, STAGES, WAITING, FileResult, StageCallback
 
 QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
+UPLOAD, TASK = "upload", "task"
 
 IngestFn = Callable[[Path, StageCallback], FileResult]  # (file, on_stage) -> result
 TaskFn = Callable[[StageCallback], dict[str, Any]]  # M12: any other job (e.g. the knowledge-base reset) -> result
@@ -34,22 +38,40 @@ class Job:
     created: float = field(default_factory=time.time)
     finished: float | None = None
     order: tuple[str, ...] = STAGES  # M12: a task job has its own stages
+    kind: str = UPLOAD
+    pages: int | None = None
+    estimate: float | None = None  # seconds this job should take once it starts
+    started: float | None = None
 
     def __post_init__(self) -> None:
         if not self.stages:
             self.stages = {s: {"status": WAITING, "detail": ""} for s in self.order}
 
-    def to_dict(self) -> dict[str, Any]:
-        return {"job_id": self.id, "file": self.file, "status": self.status,
+    def remaining(self, now: float) -> float | None:
+        """Seconds left for this job alone (None if unknown). A late job shows a few seconds, never less."""
+        if self.status in (DONE, FAILED) or self.estimate is None:
+            return 0.0 if self.status in (DONE, FAILED) else None
+        if self.started is None:
+            return self.estimate
+        return max(self.estimate - (now - self.started), 5.0)
+
+    def to_dict(self, eta: float | None = None) -> dict[str, Any]:
+        begin = self.started or self.created
+        return {"job_id": self.id, "file": self.file, "status": self.status, "kind": self.kind,
                 "stages": [{"stage": s, **self.stages[s]} for s in self.order],
-                "result": self.result, "error": self.error,
-                "seconds": round((self.finished or time.time()) - self.created, 1)}
+                "result": self.result, "error": self.error, "pages": self.pages,
+                "estimate_seconds": None if self.estimate is None else round(self.estimate),
+                "eta_seconds": None if eta is None else round(eta),
+                "created": self.created,
+                "seconds": round((self.finished or time.time()) - begin, 1)}
 
 
 class JobStore(Protocol):
     def add(self, job: Job) -> None: ...
 
     def get(self, job_id: str) -> Job | None: ...
+
+    def all(self) -> list[Job]: ...
 
     def update(self, job_id: str, change: Callable[[Job], None]) -> None: ...
 
@@ -74,6 +96,11 @@ class InMemoryJobStore:
             job = self._jobs.get(job_id)
             return None if job is None else _copy(job)  # callers never see a half-updated job
 
+    def all(self) -> list[Job]:
+        """Every job, oldest first (the order the worker runs them)."""
+        with self._lock:
+            return [_copy(j) for j in self._jobs.values()]
+
     def update(self, job_id: str, change: Callable[[Job], None]) -> None:
         with self._lock:
             if job_id in self._jobs:
@@ -82,24 +109,80 @@ class InMemoryJobStore:
 
 def _copy(job: Job) -> Job:
     return Job(job.id, job.file, job.status, {s: dict(v) for s, v in job.stages.items()},
-               dict(job.result) if job.result else None, job.error, job.created, job.finished, job.order)
+               dict(job.result) if job.result else None, job.error, job.created, job.finished, job.order,
+               job.kind, job.pages, job.estimate, job.started)
+
+
+class IngestTimer:
+    """How long a document takes: base + per_page x pages.
+
+    Starts from the config values; each finished upload is remembered (the last `keep`), and with two or more
+    different page counts a straight line is fitted through them. Thread-safe: the worker records, routes read.
+    """
+
+    def __init__(self, base: float, per_page: float, keep: int) -> None:
+        self._default = (base, per_page)
+        self._seen: deque[tuple[int, float]] = deque(maxlen=keep)
+        self._lock = threading.Lock()
+
+    def record(self, pages: int | None, seconds: float) -> None:
+        if pages and pages > 0 and seconds > 0:
+            with self._lock:
+                self._seen.append((pages, seconds))
+
+    def rates(self) -> tuple[float, float]:
+        with self._lock:
+            seen = list(self._seen)
+        if not seen:
+            return self._default
+        base, per_page = self._default
+        xs = [p for p, _ in seen]
+        if len(set(xs)) >= 2:  # least squares through (pages, seconds)
+            mx, my = sum(xs) / len(xs), sum(s for _, s in seen) / len(seen)
+            slope = sum((p - mx) * (s - my) for p, s in seen) / sum((p - mx) ** 2 for p in xs)
+            if slope > 0:
+                per_page = slope
+                return max(my - slope * mx, 0.0), per_page
+        # one page count only: keep the per-page rate, learn the base
+        return max(sum(s - per_page * p for p, s in seen) / len(seen), 1.0), per_page
+
+    def estimate(self, pages: int | None) -> float:
+        base, per_page = self.rates()
+        return base + per_page * (pages if pages and pages > 0 else 1)
+
+
+def with_eta(jobs: list[Job], now: float | None = None) -> list[tuple[Job, float | None]]:
+    """Each job with the seconds until it is finished: its own time left plus that of every job ahead of it.
+    An unknown estimate (e.g. a reset) makes every later one unknown too."""
+    now = time.time() if now is None else now
+    out: list[tuple[Job, float | None]] = []
+    total: float | None = 0.0
+    for job in jobs:
+        left = job.remaining(now)
+        if job.status in (DONE, FAILED):
+            out.append((job, None))
+            continue
+        total = None if total is None or left is None else total + left
+        out.append((job, total))
+    return out
 
 
 class JobRunner:
-    def __init__(self, store: JobStore, ingest: IngestFn) -> None:
+    def __init__(self, store: JobStore, ingest: IngestFn, timer: IngestTimer | None = None) -> None:
         self._store = store
         self._ingest = ingest
+        self._timer = timer or IngestTimer(15, 4, 20)
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ingest")
 
-    def submit(self, path: Path) -> Job:
-        job = Job(uuid.uuid4().hex[:12], path.name)
+    def submit(self, path: Path, pages: int | None = None) -> Job:
+        job = Job(uuid.uuid4().hex[:12], path.name, pages=pages, estimate=self._timer.estimate(pages))
         self._store.add(job)
         self._pool.submit(self._run, job.id, path)
         return job
 
     def submit_task(self, name: str, stages: tuple[str, ...], task: TaskFn) -> Job:
         """M12: run any staged task on the same single worker, so it never overlaps an upload."""
-        job = Job(uuid.uuid4().hex[:12], name, order=stages)
+        job = Job(uuid.uuid4().hex[:12], name, order=stages, kind=TASK)
         self._store.add(job)
         self._pool.submit(self._run_task, job.id, task)
         return job
@@ -109,17 +192,25 @@ class JobRunner:
             self._store.update(job_id, lambda j: j.stages.__setitem__(stage, {"status": status, "detail": detail}))
         return on_stage
 
+    def _start(self, job_id: str) -> None:
+        def change(j: Job) -> None:
+            j.status, j.started = RUNNING, time.time()
+        self._store.update(job_id, change)
+
     def _run(self, job_id: str, path: Path) -> None:
-        self._store.update(job_id, lambda j: setattr(j, "status", RUNNING))
+        self._start(job_id)
         try:
             result = self._ingest(path, self._on_stage(job_id))
             self._store.update(job_id, lambda j: _finish(j, result))
+            job = self._store.get(job_id)
+            if job and result.status == INGESTED and job.started and job.finished:  # a skipped copy is not timed
+                self._timer.record(job.pages, job.finished - job.started)
         except Exception as exc:  # noqa: BLE001 - the job shows the error; the API keeps running
             message = f"{type(exc).__name__}: {exc}"[:300]
             self._store.update(job_id, lambda j: _fail(j, message))
 
     def _run_task(self, job_id: str, task: TaskFn) -> None:
-        self._store.update(job_id, lambda j: setattr(j, "status", RUNNING))
+        self._start(job_id)
         try:
             result = task(self._on_stage(job_id))
             self._store.update(job_id, lambda j: _finish_task(j, result))
@@ -129,6 +220,14 @@ class JobRunner:
 
     def get(self, job_id: str):
         return self._store.get(job_id)
+
+    def eta_of(self, job_id: str) -> float | None:
+        return next((eta for job, eta in with_eta(self._store.all()) if job.id == job_id), None)
+
+    def list(self, kind: str | None = None) -> list[dict[str, Any]]:
+        """Every remembered job, newest first, each with its time to finish."""
+        rows = [job.to_dict(eta) for job, eta in with_eta(self._store.all()) if kind is None or job.kind == kind]
+        return rows[::-1]
 
     def wait(self) -> None:
         """Tests: block until every queued job has run."""

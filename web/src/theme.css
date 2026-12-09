@@ -188,6 +188,17 @@ input, select { font: inherit; border-radius: 0; }
 .link { padding: 0; border: 0; background: none; color: var(--lime); text-decoration: underline; }
 .job { flex: 2 1 560px; padding: 20px 24px; border: 1px solid var(--lime); background: var(--surface); display: flex; flex-direction: column; gap: 16px; }
 .job.idle { border-color: var(--rule); justify-content: center; }
+/* M12.1: the server's upload queue under the intake */
+.queue { margin-top: 14px; border: 1px solid var(--rule); background: var(--surface); padding: 12px 16px; }
+.queue > p { margin: 0 0 8px; }
+.queue-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.queue-row { display: grid; grid-template-columns: minmax(140px, 1.2fr) 90px minmax(0, 3fr) minmax(120px, auto); gap: 12px;
+  align-items: center; padding: 7px 0; border-top: 1px solid var(--rule); }
+.queue-row:first-child { border-top: none; }
+.queue-row.running .mono, .queue-row.sending .mono { color: var(--lime); }
+.queue-row.failed .mono { color: var(--red); }
+.queue-row.done .small:not(.muted) { color: var(--text-muted); }
+.queue-row progress { width: 100%; height: 6px; accent-color: var(--lime); }
 .job.failed { border-color: var(--red); }
 .job p { margin: 0; line-height: 1.5; }
 .job-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }

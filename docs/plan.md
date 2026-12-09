@@ -114,6 +114,13 @@ User stories: `docs/user-stories.md`. Approved plan: `docs/M12-plan.md`. Explain
 - [x] Security review; `/classic` limited to administrators
 - [ ] Deploy (`./dev.ps1 deploy`) and check on the server in Chrome
 
+**M12.1 fixes after first use** (`docs/explain/M12.md`, last section)
+- [x] Uploads of any size (streamed to disk; a free-disk reserve instead of a 20 MB cap)
+- [x] The upload queue lives on the server (`GET /jobs`): switching tabs or reloading no longer loses it
+- [x] Every tab stays alive and remembers where you were
+- [x] A time estimate per document and for the whole queue, learned from real uploads
+- [x] Documents without a classification line get a default access level (before: invisible); repaired at startup
+
 ## M13 — NeMo Retriever extraction (charts, tables, layout, scans)
 A new extractor class next to `PdfExtractor`, picked in config. No other layer changes.
 - [ ] `NemoRetrieverExtractor` using NeMo Retriever in remote mode (hosted NVIDIA endpoints, no local GPU); endpoints and options in config, key from `.env`

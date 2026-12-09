@@ -27,9 +27,49 @@ export const STAGE_NAMES: Record<string, [string, string]> = {
 export function jobHeadline(job: Job): string {
   if (job.status === 'done') return `Done in ${job.seconds?.toFixed(1) ?? '–'} s`
   if (job.status === 'failed') return 'Failed'
-  if (job.status === 'queued') return 'Waiting to start'
+  const left = timeLeft(job)
+  if (job.status === 'queued') return `Waiting to start${left ? ` · ${left}` : ''}`
   const running = job.stages.find((s) => s.status === 'running')
-  return running ? STAGE_NAMES[running.stage]?.[1] ?? running.stage : 'Working'
+  const now = running ? STAGE_NAMES[running.stage]?.[1] ?? running.stage : 'Working'
+  return left ? `${now} · ${left}` : now
+}
+
+/** "about 3 min left", from the server's estimate; "taking longer than usual" once it is past it. */
+export function timeLeft(job: Job): string | null {
+  if (job.status === 'done' || job.status === 'failed' || job.eta_seconds == null) return null
+  const late = job.status === 'running' && job.estimate_seconds != null && (job.seconds ?? 0) > job.estimate_seconds
+  if (late) return 'taking longer than usual'
+  return `${duration(job.eta_seconds)} left`
+}
+
+/** 40 → "less than a minute"; 200 → "about 4 min"; 5000 → "about 1 h 24 min". */
+export function duration(seconds: number): string {
+  if (seconds < 60) return 'less than a minute'
+  const minutes = Math.ceil(seconds / 60)
+  if (minutes < 60) return `about ${minutes} min`
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return `about ${h} h${m ? ` ${m} min` : ''}`
+}
+
+/** 1536 → "2 KB"; 5_300_000 → "5.1 MB"; 2.5e9 → "2.33 GB". */
+export function bytes(n: number): string {
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`
+  return `${(n / 1024 ** 3).toFixed(2)} GB`
+}
+
+/** One line over the queue: what is still happening and when all of it should be done. */
+export function queueSummary(jobs: Job[], sending: number): string | null {
+  const active = jobs.filter((j) => j.status === 'queued' || j.status === 'running')
+  if (!active.length && !sending) return null
+  const parts: string[] = []
+  if (sending) parts.push(`${sending} uploading`)
+  if (active.length) parts.push(`${active.length} being read`)
+  const last = Math.max(...active.map((j) => j.eta_seconds ?? -1), -1)
+  const known = active.every((j) => j.eta_seconds != null)
+  const when = active.length && known ? ` · all done in ${duration(last)}${sending ? ' after the uploads' : ''}` : ''
+  return parts.join(', ') + when + '. You can leave this page: the server keeps going.'
 }
 
 /** The line of text under the stages: the latest stage's detail, or the error, or the result. */
@@ -64,9 +104,9 @@ export const typeLabel = (t: string) => TYPE_LABELS[t] ?? t
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ')
 
 /** The same limits the API enforces (from /app/config), checked before uploading so the answer is instant. */
-export function checkFile(file: File, limits: { max_mb: number; allowed_extensions: string[] }): string | null {
+export function checkFile(file: File, limits: { max_mb: number | null; allowed_extensions: string[] }): string | null {
   const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
   if (!limits.allowed_extensions.includes(ext)) return `${file.name}: only ${limits.allowed_extensions.join(', ')} files can be added.`
-  if (file.size > limits.max_mb * 1024 * 1024) return `${file.name} is larger than ${limits.max_mb} MB.`
+  if (limits.max_mb != null && file.size > limits.max_mb * 1024 * 1024) return `${file.name} is larger than ${limits.max_mb} MB.`
   return null
 }

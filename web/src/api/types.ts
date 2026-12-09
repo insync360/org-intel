@@ -17,7 +17,7 @@ export type AppConfig = {
   models: { facts_summary: string; router_sql_answer: string; rewrite: string; embed: string; rerank: string }
   proof: { baseline: string; current: string; regression_upto: number }
   k: number
-  uploads: { max_mb: number; allowed_extensions: string[] }
+  uploads: { max_mb: number | null; allowed_extensions: string[] }
 }
 
 /** One Proof number: value (a rate or score) and/or "part of whole". null = the run doesn't have it. */
@@ -116,4 +116,10 @@ export type Job = {
   result: { status: string; source: string; doc_no: string; doc_type: string; passages: number; fact_rows: number; summarized: boolean } | null
   error: string
   seconds: number | null
+  // M12.1: the server's queue and its time estimates
+  kind?: 'upload' | 'task'
+  pages?: number | null
+  estimate_seconds?: number | null // how long this one takes once it starts
+  eta_seconds?: number | null // seconds until this one is finished, counting the jobs ahead of it
+  created?: number
 }

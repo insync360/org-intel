@@ -68,6 +68,9 @@ class IngestionConfig(_Strict):
     default_max_tokens: int = Field(gt=0)
     overlap_tokens: int = Field(ge=0)
     max_row_words: int = Field(gt=0)
+    # M12.1: the access level of a document whose page 1 has no classification line (your own PDFs usually don't).
+    # None: use retrieval.default_access_level. A classification word not in retrieval.access_levels gets the highest.
+    default_access_level: str | None = None
 
 
 class RetrievalConfig(_Strict):
@@ -159,9 +162,14 @@ class SuggestionsConfig(_Strict):
 class UploadsConfig(_Strict):
     """Documents uploaded through the API (M8): checks, and how many finished jobs are remembered."""
 
-    max_mb: float = Field(gt=0)
+    max_mb: float | None = Field(default=None, gt=0)  # None: no limit per file (the disk reserve still applies)
+    min_free_mb: int = Field(default=2048, ge=0)       # refuse an upload that would leave less free disk than this
     allowed_extensions: list[str] = [".pdf"]
     jobs_kept: int = Field(gt=0)
+    # Time estimate for a new document: base + per_page * pages, learned from finished uploads as they happen
+    estimate_base_seconds: float = Field(default=15, ge=0)
+    estimate_seconds_per_page: float = Field(default=4, ge=0)
+    estimate_learn_from: int = Field(default=20, gt=0)  # the last N finished uploads
 
 
 class ProofConfig(_Strict):
@@ -309,6 +317,9 @@ class ClientConfig(_Strict):
     def _eval_level_is_known(self) -> "ClientConfig":
         if self.evaluation.access_level not in self.retrieval.access_levels:
             raise ValueError(f"evaluation.access_level '{self.evaluation.access_level}' is not in access_levels")
+        default = self.ingestion.default_access_level
+        if default is not None and default not in self.retrieval.access_levels:
+            raise ValueError(f"ingestion.default_access_level '{default}' is not in access_levels")
         for role in self.ui.roles:
             if role.access_level not in self.retrieval.access_levels:
                 raise ValueError(f"ui role '{role.label}': access level '{role.access_level}' is not in access_levels")

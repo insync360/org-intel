@@ -19,6 +19,7 @@ class FakeOps:
     def __init__(self) -> None:
         self.stored = {"SOP-1.pdf": "SOP-1", "UP-1.pdf": "UP-1"}
         self.calls: list[str] = []
+        self.unlabelled: set[str] = set()
 
     def clear(self) -> None:
         self.calls.append("clear")
@@ -36,6 +37,14 @@ class FakeOps:
         self.calls.append(f"remove {source}")
         del self.stored[source]
         return None
+
+    def ingest_file(self, path: Path) -> None:
+        self.calls.append(f"ingest {path.name}")
+        self.stored[path.name] = path.stem
+        self.unlabelled.discard(path.name)
+
+    def sources_without_level(self) -> list[str]:
+        return sorted(self.unlabelled)
 
 
 @pytest.fixture
@@ -120,3 +129,24 @@ def test_delete_checks_admin_name_and_existence(setup) -> None:
     assert person("boss").delete("/documents/NOPE.pdf").status_code == 404
     assert person("boss").delete("/documents/..").status_code in (404, 422)
     assert ops.calls == []
+
+
+# --- M12.1: documents stored without an access level are read again when the API starts ---------------------------
+
+def test_relabel_reads_hidden_documents_again(setup) -> None:
+    ops, settings, runner = setup
+    ops.unlabelled = {"UP-1.pdf", "GONE.pdf"}  # GONE.pdf has no file left to read
+    knowledge.queue_relabel(ops, settings, runner)
+    runner.wait()
+    job = runner.list(kind="task")[0]
+    assert job["status"] == "done" and job["file"] == knowledge.RELABEL_NAME
+    assert ops.calls == ["remove UP-1.pdf", "ingest UP-1.pdf"]
+    assert job["result"] == {"fixed": ["UP-1.pdf"], "missing": ["GONE.pdf"]}
+    assert "file not found for GONE.pdf" in job["stages"][0]["detail"]
+
+
+def test_relabel_with_nothing_to_fix_touches_nothing(setup) -> None:
+    ops, settings, runner = setup
+    knowledge.queue_relabel(ops, settings, runner)
+    runner.wait()
+    assert ops.calls == [] and runner.list(kind="task")[0]["stages"][0]["detail"] == "nothing to fix"

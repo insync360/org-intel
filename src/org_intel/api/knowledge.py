@@ -41,6 +41,10 @@ class KnowledgeOps(Protocol):
 
     def remove(self, source: str, doc_no: str) -> str | None: ...
 
+    def ingest_file(self, path: Path) -> None: ...
+
+    def sources_without_level(self) -> list[str]: ...
+
 
 @dataclass
 class IngestAppOps:
@@ -71,6 +75,16 @@ class IngestAppOps:
 
         app = self.app_factory()
         return remove_document(source, doc_no, app.store, app.facts)
+
+    def ingest_file(self, path: Path) -> None:
+        from org_intel.ingestion.pipeline import ingest_one
+
+        app = self.app_factory()
+        ingest_one(path, app.config, app.store, app.clients.embedder, app.enrichment)
+
+    def sources_without_level(self) -> list[str]:
+        app = self.app_factory()
+        return app.facts.sources_without_level(app.config.retrieval.access_levels)
 
 
 def stamp() -> str:
@@ -108,6 +122,43 @@ def reset_knowledge(mode: str, ops: KnowledgeOps, settings: Settings, on_stage: 
     else:
         on_stage(SAMPLES_STAGE, STAGE_SKIPPED, "left empty: upload your own documents")
     return {"mode": mode, "moved_files": moved, "moved_to": target.as_posix() if moved else None, **ingested}
+
+
+RELABEL_STAGE = "relabel"
+RELABEL_NAME = "Give documents without an access level one"
+
+
+def relabel_documents(ops: KnowledgeOps, settings: Settings, on_stage: StageCallback) -> dict[str, Any]:
+    """M12.1: before the fix, a PDF without a "Classification:" line was stored with no access level, so the access
+    rules hid it from everybody. Read each such file again (model replies come from the cache): it now gets the
+    configured default level. Runs once when the API starts, and finds nothing to do after that."""
+    on_stage(RELABEL_STAGE, RUNNING, "looking for documents nobody can see")
+    sources = ops.sources_without_level()
+    fixed, missing = [], []
+    for i, source in enumerate(sources, 1):
+        path = next((f / source for f in (settings.upload_dir, settings.documents_dir) if (f / source).is_file()), None)
+        if path is None:
+            missing.append(source)
+            continue
+        on_stage(RELABEL_STAGE, RUNNING, f"{i} of {len(sources)}: {source}")
+        doc_no = ops.doc_no_of(source)
+        if doc_no:
+            ops.remove(source, doc_no)
+        ops.ingest_file(path)
+        fixed.append(source)
+    detail = f"{len(fixed)} document(s) read again" if fixed else "nothing to fix"
+    if missing:
+        detail += f"; file not found for {', '.join(missing)}"
+    on_stage(RELABEL_STAGE, DONE, detail)
+    if sources:
+        print(f"Access-level check: {detail}", flush=True)  # file names only, for ./dev.ps1 deploy logs api
+    return {"fixed": fixed, "missing": missing}
+
+
+def queue_relabel(ops: KnowledgeOps, settings: Settings, runner: JobRunner) -> None:
+    """Called when the API starts: the check and the fix run on the upload worker, so startup isn't slowed down
+    and the fix never overlaps an upload."""
+    runner.submit_task(RELABEL_NAME, (RELABEL_STAGE,), lambda on_stage: relabel_documents(ops, settings, on_stage))
 
 
 # --- routes ------------------------------------------------------------------------------------------------------
