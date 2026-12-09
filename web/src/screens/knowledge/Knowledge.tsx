@@ -8,7 +8,7 @@ import type { Graph } from '../../graph/graphModel'
 import { GraphView } from '../../graph/GraphView'
 import { Frame } from '../../shell/Frame'
 import {
-  ALL, bytes, capital, checkFile, distinct, docNoFromFile, duration, filterDocs, jobDetail, jobHeadline, queueSummary,
+  ALL, bytes, capital, plainError, checkFile, distinct, docNoFromFile, duration, filterDocs, jobDetail, jobHeadline, queueSummary,
   STAGE_NAMES, timeLeft, totalsBoxes, typeLabel, type Filters,
 } from './knowledgeModel'
 
@@ -48,7 +48,7 @@ export function Knowledge() {
           </div>
         )}
         {me.admin
-          ? <Intake top={top} onDone={reload} />
+          ? <Intake top={top} onDone={reload} version={version} />
           : <p className="notice">You see the documents a {me.role.toLowerCase()} may see. Only an administrator can add or remove documents.</p>}
         <div className="subtabs" role="tablist" aria-label="Knowledge views">
           <button role="tab" type="button" aria-selected={tab === 'register'} onClick={() => setTab('register')}>Document register</button>
@@ -72,7 +72,7 @@ type Sending = { id: number; file: File; sent: number; status: 'waiting' | 'send
 /** Uploads (M12.1). The browser only sends the files, one after the other; the server keeps the queue and reads them
  *  in the background. So the list comes from the server (GET /jobs): it is all still there after another tab, a
  *  reload or a new sign-in, with a time estimate for each document and for the whole queue. */
-function Intake({ top, onDone }: { top: string; onDone: () => void }) {
+function Intake({ top, onDone, version }: { top: string; onDone: () => void; version: number }) {
   const config = useConfig()
   const [sending, setSending] = useState<Sending[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
@@ -87,6 +87,10 @@ function Intake({ top, onDone }: { top: string; onDone: () => void }) {
     alive.current = true
     return () => { alive.current = false }
   }, [])
+
+  // After a reset (the register reloads) the server's list is clean again: read it (not on the first render)
+  const firstVersion = useRef(version)
+  useEffect(() => { if (version !== firstVersion.current) setTick((t) => t + 1) }, [version])
 
   // Read the server's queue; while anything is moving, read it again every POLL_MS
   useEffect(() => {
@@ -143,6 +147,17 @@ function Intake({ top, onDone }: { top: string; onDone: () => void }) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [busy])
 
+  /** A failed upload, read again from the file the server still has. */
+  async function retry(job: Job) {
+    try {
+      const again = await apiSend<Job>('POST', `/jobs/${job.job_id}/retry`)
+      setJobs((list) => [again, ...list.filter((j) => j.job_id !== job.job_id)])
+      setTick((t) => t + 1)
+    } catch (e) {
+      setProblem(`${job.file}: ${explain(e).replace(/^\d+: /, '')}`)
+    }
+  }
+
   const drop = (e: DragEvent) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }
   const moving = jobs.find((j) => j.status === 'running') ?? jobs.find((j) => j.status === 'queued')
   const uploading = sending.find((s) => s.status === 'sending')
@@ -178,7 +193,7 @@ function Intake({ top, onDone }: { top: string; onDone: () => void }) {
                 <progress max={s.file.size} value={s.sent} aria-label={`${s.file.name} upload`} />
               </li>
             ))}
-            {jobs.map((j) => <QueueRow key={j.job_id} job={j} level={top} />)}
+            {jobs.map((j) => <QueueRow key={j.job_id} job={j} level={top} onRetry={retry} />)}
           </ol>
         </section>
       )}
@@ -186,13 +201,13 @@ function Intake({ top, onDone }: { top: string; onDone: () => void }) {
   )
 }
 
-function QueueRow({ job, level }: { job: Job; level: string }) {
+function QueueRow({ job, level, onRetry }: { job: Job; level: string; onRetry: (job: Job) => void }) {
   const doc = job.result?.doc_no || docNoFromFile(job.file)
   const done = job.status === 'done' && job.result
   const left = timeLeft(job)
   let state: string
   if (job.status === 'done') state = `Done in ${duration(job.seconds ?? 0).replace('about ', '')}`
-  else if (job.status === 'failed') state = `Failed: ${job.error}`
+  else if (job.status === 'failed') state = `Failed: ${plainError(job.error)}`
   else state = jobHeadline(job)
   return (
     <li className={`queue-row ${job.status}`}>
@@ -201,7 +216,9 @@ function QueueRow({ job, level }: { job: Job; level: string }) {
         : <span className="mono">{doc}</span>}
       <span className="muted small">{job.pages ? `${job.pages} page${job.pages === 1 ? '' : 's'}` : ''}</span>
       <span className={`small${job.status === 'failed' ? ' red' : ''}`}>{state}</span>
-      {left && job.status === 'queued' ? <span className="muted small">{left}</span> : <span />}
+      {job.status === 'failed'
+        ? <button type="button" className="btn-outline small" onClick={() => onRetry(job)}>Try again</button>
+        : left && job.status === 'queued' ? <span className="muted small">{left}</span> : <span />}
     </li>
   )
 }

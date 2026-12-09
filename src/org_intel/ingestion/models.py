@@ -4,7 +4,7 @@ Field names are a contract: metadata, chunkers and the Milvus store all use exac
 """
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -26,6 +26,7 @@ class Document:
     file_hash: str  # SHA-256 of the file's bytes (64 hex characters)
     pages: list[Page]
     title: str  # from the file's metadata; "" if it has none
+    unreadable_pages: list[int] = field(default_factory=list)  # M12.1: pages the extractor had to leave empty
 
     # Filled in later by ingestion (metadata.py). Defaults must come after the required fields.
     doc_no: str = ""  # e.g. "SOP-QA-001", read from the page header

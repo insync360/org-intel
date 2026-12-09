@@ -123,3 +123,79 @@ def test_a_default_level_that_does_not_exist_is_refused(client_config) -> None:
     data["ingestion"]["default_access_level"] = "secret"
     with pytest.raises(ValueError, match="ingestion.default_access_level"):
         ClientConfig.model_validate(data)
+
+
+# --- one bad passage or page no longer fails a whole manual ---------------------------------------------------------
+
+class RefusingEmbedder:
+    """Refuses (HTTP 422, safety screening) any batch that holds a text with 'BAD' in it."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def embed_documents(self, texts):
+        from org_intel.clients.http import ModelApiError
+
+        self.calls += 1
+        if any("BAD" in t for t in texts):
+            raise ModelApiError('embeddings -> HTTP 422: {"error": {"message": "input rejected by content safety screening"}}', 422)
+        return [[float(len(t))] for t in texts]
+
+
+def test_refused_passages_are_left_out_and_the_rest_is_embedded() -> None:
+    from org_intel.ingestion.pipeline import embed_around_refusals
+
+    texts = ["a", "bb", "BAD one", "ccc", "dddd", "BAD two", "e", "ff"]
+    found = embed_around_refusals(RefusingEmbedder(), texts)
+    assert [v is None for v in found] == [False, False, True, False, False, True, False, False]
+    assert found[3] == [3.0]  # vectors stay with their own text
+
+
+def test_other_model_errors_still_fail() -> None:
+    from org_intel.clients.http import ModelApiError
+    from org_intel.ingestion.pipeline import embed_around_refusals
+
+    class Down:
+        def embed_documents(self, texts):
+            raise ModelApiError("embeddings -> HTTP 401: unauthorized", 401)
+
+    with pytest.raises(ModelApiError):
+        embed_around_refusals(Down(), ["a", "b"])
+
+
+def test_a_page_pypdf_cannot_read_is_left_out(tmp_path: Path, monkeypatch) -> None:
+    from pypdf import PageObject
+    from pypdf.errors import LimitReachedError
+    from reportlab.pdfgen import canvas
+
+    from org_intel.ingestion.extractors import PdfExtractor
+
+    path = tmp_path / "MFG-008.pdf"
+    c = canvas.Canvas(str(path))
+    for n in (1, 2, 3):
+        c.drawString(72, 720, f"page {n} text")
+        c.showPage()
+    c.save()
+    real = PageObject.extract_text
+
+    def flaky(self, *args, **kwargs):
+        if "page 2" in real(self, *args, **kwargs):
+            raise LimitReachedError("Reached maximum number of tokens per stream.")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(PageObject, "extract_text", flaky)
+    doc = PdfExtractor().extract(path)
+    assert doc.unreadable_pages == [2]
+    assert [bool(p.text) for p in doc.pages] == [True, False, True]
+
+
+# --- the upload list after a reset, and trying a failed upload again ------------------------------------------------
+
+def test_forget_finished_uploads_keeps_running_ones_and_tasks(tmp_path: Path) -> None:
+    store = InMemoryJobStore(10)
+    for job in (Job("done", "A.pdf", status=DONE), Job("failed", "B.pdf", status="failed"),
+                Job("running", "C.pdf", status=RUNNING), Job("reset", "Empty", status=DONE, kind="task")):
+        store.add(job)
+    runner = JobRunner(store, lambda p, s: None)
+    assert runner.forget_finished_uploads() == 2
+    assert sorted(j.id for j in store.all()) == ["reset", "running"]

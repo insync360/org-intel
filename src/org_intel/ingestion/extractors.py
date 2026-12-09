@@ -36,16 +36,22 @@ class PdfExtractor(Extractor):
     def extract(self, path: Path) -> Document:
         path = Path(path)
         reader = PdfReader(path)
-        pages = [
-            Page(number=n, text=page.extract_text() or "")
-            for n, page in enumerate(reader.pages, start=1)
-        ]
+        pages: list[Page] = []
+        unreadable: list[int] = []
+        for n, page in enumerate(reader.pages, start=1):
+            try:
+                text = page.extract_text() or ""
+            except Exception:  # noqa: BLE001 - M12.1: one bad page (e.g. pypdf's safety limits) must not lose the file
+                text = ""
+                unreadable.append(n)
+            pages.append(Page(number=n, text=text))
         return Document(
             source=path.name,
             path=path,
             file_hash=file_sha256(path.read_bytes()),
             pages=pages,
             title=_pdf_title(reader),
+            unreadable_pages=unreadable,
         )
 
 

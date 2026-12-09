@@ -75,6 +75,8 @@ class JobStore(Protocol):
 
     def update(self, job_id: str, change: Callable[[Job], None]) -> None: ...
 
+    def forget(self, keep: Callable[[Job], bool]) -> int: ...
+
 
 class InMemoryJobStore:
     """Keeps every unfinished job and the newest `keep` finished ones."""
@@ -105,6 +107,14 @@ class InMemoryJobStore:
         with self._lock:
             if job_id in self._jobs:
                 change(self._jobs[job_id])
+
+    def forget(self, keep: Callable[[Job], bool]) -> int:
+        """Drop every job `keep` says no to. Returns how many went."""
+        with self._lock:
+            gone = [i for i, j in self._jobs.items() if not keep(j)]
+            for i in gone:
+                del self._jobs[i]
+            return len(gone)
 
 
 def _copy(job: Job) -> Job:
@@ -220,6 +230,13 @@ class JobRunner:
 
     def get(self, job_id: str):
         return self._store.get(job_id)
+
+    def forget(self, job_id: str) -> None:
+        self._store.forget(lambda j: j.id != job_id)
+
+    def forget_finished_uploads(self) -> int:
+        """M12.1: after the knowledge base is emptied, finished uploads describe documents that are gone."""
+        return self._store.forget(lambda j: j.kind != UPLOAD or j.status not in (DONE, FAILED))
 
     def eta_of(self, job_id: str) -> float | None:
         return next((eta for job, eta in with_eta(self._store.all()) if job.id == job_id), None)

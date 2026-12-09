@@ -109,6 +109,7 @@ describe('Knowledge', () => {
     expect(within(queue).getByRole('status')).toHaveTextContent('2 being read · all done in about 1 h 7 min.')
     expect(within(queue).getByText('900 pages')).toBeInTheDocument()
     expect(within(queue).getByText(/Failed: no text found/)).toBeInTheDocument()
+    expect(within(queue).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('a file the API would refuse is refused at once, without uploading', async () => {

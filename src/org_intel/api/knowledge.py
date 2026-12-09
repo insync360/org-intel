@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from org_intel.api.auth import require_admin
+from org_intel.api.documents import count_pages
 from org_intel.api.jobs import JobRunner
 from org_intel.config.settings import Settings, get_settings
 from org_intel.ingestion.pipeline import DONE, RUNNING, STAGE_SKIPPED, StageCallback
@@ -155,10 +156,29 @@ def relabel_documents(ops: KnowledgeOps, settings: Settings, on_stage: StageCall
     return {"fixed": fixed, "missing": missing}
 
 
+def unfinished_uploads(ops: KnowledgeOps, settings: Settings) -> list[Path]:
+    """M12.1: files in the uploads folder that are not in the knowledge base: their reading failed, or a restart
+    (a deploy) cut it off. Removed and emptied-out files are moved out of the folder, so they never come back."""
+    if not settings.upload_dir.is_dir():
+        return []
+    files = sorted(p for p in settings.upload_dir.iterdir() if p.is_file() and not p.name.startswith("."))
+    return [p for p in files if ops.doc_no_of(p.name) is None]
+
+
 def queue_relabel(ops: KnowledgeOps, settings: Settings, runner: JobRunner) -> None:
-    """Called when the API starts: the check and the fix run on the upload worker, so startup isn't slowed down
-    and the fix never overlaps an upload."""
-    runner.submit_task(RELABEL_NAME, (RELABEL_STAGE,), lambda on_stage: relabel_documents(ops, settings, on_stage))
+    """Called when the API starts. Runs on the upload worker, so startup isn't slowed down and nothing overlaps:
+    1. documents stored without a valid access level are read again;
+    2. uploads that never finished are queued again as normal uploads (they show in the Knowledge page's list)."""
+    def task(on_stage: StageCallback) -> dict[str, Any]:
+        result = relabel_documents(ops, settings, on_stage)
+        again = unfinished_uploads(ops, settings)
+        for path in again:
+            runner.submit(path, pages=count_pages(path))
+        if again:
+            print(f"Uploads queued again after a restart: {len(again)}", flush=True)
+        return {**result, "requeued": [p.name for p in again]}
+
+    runner.submit_task(RELABEL_NAME, (RELABEL_STAGE,), task)
 
 
 # --- routes ------------------------------------------------------------------------------------------------------
@@ -191,7 +211,12 @@ def reset(body: ResetRequest, ops: KnowledgeOps = Depends(get_knowledge_ops), se
     if body.confirm != CONFIRM_WORD:
         raise HTTPException(422, f'Type {CONFIRM_WORD} to confirm.')
     name = "Empty the knowledge base" if body.mode == EMPTY else "Restore the sample documents"
-    job = runner.submit_task(name, RESET_STAGES, lambda on_stage: reset_knowledge(body.mode, ops, settings, on_stage))
+    def task(on_stage: StageCallback) -> dict[str, Any]:
+        result = reset_knowledge(body.mode, ops, settings, on_stage)
+        runner.forget_finished_uploads()  # their documents are gone; the upload list starts clean
+        return result
+
+    job = runner.submit_task(name, RESET_STAGES, task)
     return job.to_dict()
 
 

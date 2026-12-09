@@ -16,6 +16,15 @@ RETRY_STATUSES = {429, 500, 502, 503, 504}
 class ModelApiError(RuntimeError):
     """The model API returned an error we can't recover from."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def refused_content(self) -> bool:
+        """M12.1: the model's safety screening rejected this input (HTTP 422). Other inputs may still pass."""
+        return self.status == 422 and "safety" in str(self).lower()
+
 
 class CachedPoster:
     def __init__(
@@ -53,7 +62,7 @@ class CachedPoster:
                 return response.json()
             if response.status_code not in RETRY_STATUSES or attempt == self._max_retries:
                 raise ModelApiError(
-                    f"{url} -> HTTP {response.status_code}: {response.text[:500]}"
+                    f"{url} -> HTTP {response.status_code}: {response.text[:500]}", response.status_code
                 )
             self.retries += 1
             self._sleep(self._wait_seconds(response, attempt))

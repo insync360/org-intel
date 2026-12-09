@@ -239,3 +239,27 @@ def test_jobs_lists_every_upload_newest_first(client: TestClient, runner: JobRun
     assert [j["file"] for j in jobs] == ["SOP-QA-098.pdf", "SOP-QA-097.pdf"]
     assert all(j["status"] == DONE and j["kind"] == "upload" for j in jobs)
     assert client.get("/jobs", params={"kind": "nonsense"}, headers=H).status_code == 422
+
+
+def test_a_failed_upload_can_be_tried_again_from_the_file_on_the_server(client: TestClient, folders) -> None:
+    from org_intel.api.jobs import FAILED as F
+    calls = []
+
+    def flaky(path, on_stage):
+        calls.append(path.name)
+        if len(calls) == 1:
+            raise RuntimeError("HTTP 422: rejected")
+        return _fake_ingest(path, on_stage)
+
+    runner = JobRunner(InMemoryJobStore(5), flaky)
+    app.dependency_overrides[get_job_runner] = lambda: runner
+    first = client.post("/documents", files={"file": ("SOP-QA-096.pdf", PDF, "application/pdf")}, headers=H).json()
+    runner.wait()
+    assert client.get(f"/jobs/{first['job_id']}", headers=H).json()["status"] == F
+    again = client.post(f"/jobs/{first['job_id']}/retry", headers=H)
+    assert again.status_code == 202
+    runner.wait()
+    jobs = client.get("/jobs", headers=H).json()["jobs"]
+    assert [(j["file"], j["status"]) for j in jobs] == [("SOP-QA-096.pdf", DONE)]  # the failed one was replaced
+    assert calls == ["SOP-QA-096.pdf", "SOP-QA-096.pdf"]
+    assert client.post(f"/jobs/{again.json()['job_id']}/retry", headers=H).status_code == 409  # only failed ones

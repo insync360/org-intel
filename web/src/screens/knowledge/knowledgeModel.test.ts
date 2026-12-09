@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Register } from '../../api/types'
 import documents from '../../test/fixtures/documents.json'
 import { job } from '../../test/job'
-import { bytes, checkFile, duration, filterDocs, jobDetail, jobHeadline, queueSummary, timeLeft, totalsBoxes } from './knowledgeModel'
+import { bytes, checkFile, plainError, duration, filterDocs, jobDetail, jobHeadline, queueSummary, timeLeft, totalsBoxes } from './knowledgeModel'
 
 const register = documents as unknown as Register
 const LIMITS = { max_mb: 20, allowed_extensions: ['.pdf'] }
@@ -74,5 +74,15 @@ describe('M12.1: the result line', () => {
   it('names the type in words ("Other", not "default")', () => {
     const done = job({ status: 'done', result: { status: 'ingested', source: 'MFG-006.pdf', doc_no: 'MFG-006', doc_type: 'default', passages: 2, fact_rows: 0, summarized: true } })
     expect(jobDetail(done)).toBe('MFG-006 stored as Other: 2 passages, 0 fact rows, a summary.')
+  })
+})
+
+describe('M12.1: errors in plain words', () => {
+  it('names the common failures', () => {
+    expect(plainError('ModelApiError: https://integrate.api.nvidia.com/v1/embeddings -> HTTP 422: {"error": {"message": "input rejected by content safety screening"}}'))
+      .toMatch(/^the model's safety screening refused this text/)
+    expect(plainError('LimitReachedError: Reached maximum number of tokens per stream.')).toMatch(/^a page was too complex/)
+    expect(plainError('ModelApiError: x -> HTTP 500: oops')).toBe('the model service returned an error (HTTP 500). Try again.')
+    expect(plainError('no text found in the file')).toBe('no text found in the file')
   })
 })

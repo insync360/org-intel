@@ -24,6 +24,7 @@ from org_intel.ingestion.models import Chunk, Document, chunk_id
 from org_intel.ingestion.structured import Extraction
 from org_intel.stores.milvus_store import ChunkStore
 from org_intel.stores.postgres_store import StructuredStore
+from org_intel.clients.http import ModelApiError
 
 SUMMARY_CHUNK_INDEX = -1  # the summary chunk of a document; normal chunks are 0, 1, 2 ...
 
@@ -162,7 +163,8 @@ def _ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: 
 
     report.start("extract")
     raw = get_extractor(path).extract(path)
-    report.done("extract", f"{len(raw.pages)} pages, {sum(len(p.text) for p in raw.pages)} characters")
+    unreadable = f"; page(s) {_page_list(raw.unreadable_pages)} could not be read and were left out" if raw.unreadable_pages else ""
+    report.done("extract", f"{len(raw.pages)} pages, {sum(len(p.text) for p in raw.pages)} characters{unreadable}")
 
     report.start("classify")
     doc = enrich(raw, config)
@@ -189,16 +191,29 @@ def _ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: 
     summary = ""
     if enrichment and enrichment.summarizer:
         report.start("summary")
-        summary = enrichment.summarizer.summarise(doc)
+        try:
+            summary = enrichment.summarizer.summarise(doc)
+        except ModelApiError as exc:
+            if not exc.refused_content:
+                raise
+            summary = ""  # M12.1: the model's safety screening refused the text; the passages are still stored
         if summary:
             chunks = [*chunks, summary_chunk(doc, summary)]
-        report.done("summary", f"{len(summary.split())} words" if summary else "no summary returned")
+        report.done("summary", f"{len(summary.split())} words" if summary else "no summary (the model returned none)")
     else:
         report.skip(["summary"], "summaries off")
 
     report.start("embed")
-    vectors = embedder.embed_documents([c.text for c in chunks])  # cached + 429 retry (M1)
-    report.done("embed", f"{len(vectors)} vectors")
+    found = embed_around_refusals(embedder, [c.text for c in chunks])  # cached + 429 retry (M1)
+    refused = sum(v is None for v in found)
+    chunks = [c for c, v in zip(chunks, found) if v is not None]
+    vectors = [v for v in found if v is not None]
+    if not chunks:
+        report.fail("embed", "every passage was refused by the embedding model's safety screening")
+        report.skip(["store"], "not reached")
+        return FileResult(doc.source, doc.doc_type, EMPTY, doc_no=doc.doc_no)
+    note = f"; {refused} passage(s) refused by the model's safety screening and left out" if refused else ""
+    report.done("embed", f"{len(vectors)} vectors{note}")
 
     report.start("store")
     store.replace_document(doc.source, chunks, vectors)
@@ -208,6 +223,28 @@ def _ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: 
     report.done("store", f"{len(chunks)} passages in the {where}")
     return FileResult(doc.source, doc.doc_type, INGESTED, len(chunks), doc.doc_no, len(extraction.rows),
                       tuple(extraction.dropped), bool(summary))
+
+
+def embed_around_refusals(embedder, texts: list[str]) -> list[list[float] | None]:
+    """M12.1: embed all texts; if the model's safety screening refuses a batch (HTTP 422), split it in halves until
+    only the refused texts are left. Those get None (left out); one odd passage no longer fails a whole manual.
+    Only the refused batch costs extra calls, and every call is cached."""
+    if not texts:
+        return []
+    try:
+        return list(embedder.embed_documents(texts))
+    except ModelApiError as exc:
+        if not exc.refused_content:
+            raise
+        if len(texts) == 1:
+            return [None]
+    half = len(texts) // 2
+    return embed_around_refusals(embedder, texts[:half]) + embed_around_refusals(embedder, texts[half:])
+
+
+def _page_list(pages: list[int], show: int = 10) -> str:
+    listed = ", ".join(str(p) for p in pages[:show])
+    return listed + (f" and {len(pages) - show} more" if len(pages) > show else "")
 
 
 def refresh_latest(doc_nos: set[str], store: ChunkStore, structured: StructuredStore | None = None) -> int:

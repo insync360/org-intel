@@ -77,7 +77,7 @@ export function queueSummary(jobs: Job[], sending: number, uploadSeconds: number
 
 /** The line of text under the stages: the latest stage's detail, or the error, or the result. */
 export function jobDetail(job: Job): string {
-  if (job.status === 'failed') return job.error || 'The file could not be read.'
+  if (job.status === 'failed') return plainError(job.error) || 'The file could not be read.'
   if (job.status === 'done' && job.result) {
     const r = { ...job.result, doc_no: job.result.doc_no || docNoFromFile(job.result.source || job.file) }
     if (r.status === 'skipped') return `${r.doc_no} is already in the register with the same content, so nothing new was stored.`
@@ -112,4 +112,13 @@ export function checkFile(file: File, limits: { max_mb: number | null; allowed_e
   if (!limits.allowed_extensions.includes(ext)) return `${file.name}: only ${limits.allowed_extensions.join(', ')} files can be added.`
   if (limits.max_mb != null && file.size > limits.max_mb * 1024 * 1024) return `${file.name} is larger than ${limits.max_mb} MB.`
   return null
+}
+
+/** A job's error in plain words (the raw text stays in the server log). */
+export function plainError(error: string): string {
+  if (/safety screening/i.test(error)) return "the model's safety screening refused this text. Try again: refused passages are now left out."
+  if (/LimitReachedError/.test(error)) return 'a page was too complex to read. Try again: such pages are now left out.'
+  if (/HTTP 429|rate/i.test(error)) return 'the model service is busy (rate limit). Try again in a minute.'
+  if (/ModelApiError/.test(error)) return `the model service returned an error (${error.match(/HTTP \d+/)?.[0] ?? 'unknown'}). Try again.`
+  return error
 }

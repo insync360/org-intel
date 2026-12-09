@@ -141,7 +141,7 @@ def test_relabel_reads_hidden_documents_again(setup) -> None:
     job = runner.list(kind="task")[0]
     assert job["status"] == "done" and job["file"] == knowledge.RELABEL_NAME
     assert ops.calls == ["remove UP-1.pdf", "ingest UP-1.pdf"]
-    assert job["result"] == {"fixed": ["UP-1.pdf"], "missing": ["GONE.pdf"]}
+    assert job["result"] == {"fixed": ["UP-1.pdf"], "missing": ["GONE.pdf"], "requeued": []}
     assert "file not found for GONE.pdf" in job["stages"][0]["detail"]
 
 
@@ -150,3 +150,25 @@ def test_relabel_with_nothing_to_fix_touches_nothing(setup) -> None:
     knowledge.queue_relabel(ops, settings, runner)
     runner.wait()
     assert ops.calls == [] and runner.list(kind="task")[0]["stages"][0]["detail"] == "nothing to fix"
+
+
+def test_emptying_clears_the_finished_uploads_from_the_list(setup) -> None:
+    from org_intel.api.jobs import DONE, Job
+
+    ops, _, runner = setup
+    runner._store.add(Job("old", "MFG-005.pdf", status=DONE))
+    person("boss").post("/admin/reset", json={"mode": "empty", "confirm": "RESET"})
+    runner.wait()
+    assert [j["file"] for j in runner.list()] == ["Empty the knowledge base"]
+
+
+def test_uploads_that_never_finished_are_queued_again_at_startup(setup) -> None:
+    ops, settings, runner = setup
+    (settings.upload_dir / "MFG-008.pdf").write_bytes(b"%PDF-1.4 failed before")  # not in the knowledge base
+    (settings.upload_dir / ".MFG-009.pdf.part").write_bytes(b"%PDF half sent")       # an unfinished upload: ignored
+    knowledge.queue_relabel(ops, settings, runner)
+    runner.wait()
+    runner.wait()  # the requeued upload runs after the startup task
+    uploads = runner.list(kind="upload")
+    assert [j["file"] for j in uploads] == ["MFG-008.pdf"]  # UP-1.pdf is stored, so it is left alone
+    assert runner.list(kind="task")[0]["result"]["requeued"] == ["MFG-008.pdf"]

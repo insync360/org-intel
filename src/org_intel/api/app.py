@@ -282,6 +282,22 @@ def list_jobs(kind: Literal["upload", "task"] | None = None, runner: JobRunner =
     return {"jobs": runner.list(kind)}
 
 
+@protected.post("/jobs/{job_id}/retry", status_code=202, dependencies=[Depends(require_admin)])
+def retry_job(job_id: str, settings: Settings = Depends(get_settings), runner: JobRunner = Depends(get_job_runner)) -> dict:
+    """M12.1: read a failed upload again from the file the server still has (no new upload needed)."""
+    job = runner.get(job_id)
+    if job is None or job.kind != "upload":
+        raise HTTPException(404, "No such upload (jobs are kept in memory: an API restart forgets them)")
+    if job.status != "failed":
+        raise HTTPException(409, "Only a failed upload can be tried again")
+    path = find_file(job.file, [settings.upload_dir])
+    if path is None:
+        raise HTTPException(404, f"{job.file} is no longer on the server: upload it again")
+    again = runner.submit(path, pages=job.pages)
+    runner.forget(job_id)  # the new job replaces it in the list
+    return again.to_dict(runner.eta_of(again.id))
+
+
 @protected.get("/jobs/{job_id}", dependencies=[Depends(require_admin)])
 def get_job(job_id: str, runner: JobRunner = Depends(get_job_runner)) -> dict:
     job = runner.get(job_id)
