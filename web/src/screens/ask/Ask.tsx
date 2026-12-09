@@ -4,7 +4,6 @@ import { API_BASE, apiGet, apiSend, explain } from '../../api/client'
 import { askStream } from '../../api/sse'
 import type { Answer, ChatSummary, Citation, StoredMessage, TraceEvent } from '../../api/types'
 import { useAuth } from '../../auth/auth'
-import { useConfig } from '../../config'
 import { routeFromEvents } from '../../route/routeFromEvents'
 import { RoutePanel } from '../../route/RoutePanel'
 import { Frame } from '../../shell/Frame'
@@ -21,7 +20,6 @@ import { useIntro } from '../../intro'
  * The URL names the chat (/c/<id>), so a reload, another tab or the back button bring it back.
  */
 export function Ask() {
-  const config = useConfig()
   const { me, level } = useAuth()
   const { intro, loading: introLoading } = useIntro() // M12.1: starter questions from the documents themselves
   const { chatId } = useParams()
