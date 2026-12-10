@@ -1,5 +1,5 @@
 """One function every model client uses to send a request:
-cache lookup -> POST -> retry with backoff on 429 / server errors -> save to cache.
+cache lookup -> POST -> retry with backoff on 429 / server errors / timeouts -> save to cache.
 """
 
 import time
@@ -57,7 +57,14 @@ class CachedPoster:
 
     def _post_with_retry(self, url: str, payload: dict[str, Any]) -> Any:
         for attempt in range(self._max_retries + 1):
-            response = self._client.post(url, json=payload)
+            try:
+                response = self._client.post(url, json=payload)
+            except httpx.TimeoutException:  # M12.2: a slow reply is retried like a 503; the last one still raises
+                if attempt == self._max_retries:
+                    raise
+                self.retries += 1
+                self._sleep(self._backoff * (2**attempt))
+                continue
             if response.status_code == 200:
                 return response.json()
             if response.status_code not in RETRY_STATUSES or attempt == self._max_retries:

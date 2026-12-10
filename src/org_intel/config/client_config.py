@@ -59,6 +59,7 @@ class DocTypeConfig(_Strict):
     keyword_boost: bool = False
     structured: StructuredConfig | None = None  # facts -> Postgres (M6)
     department: str | None = None  # overrides department_default for this doc type
+    pdf_text: Literal["plain", "layout", "tables"] | None = None  # M12.2: overrides ingestion.pdf_text for this doc type
 
 
 class IngestionConfig(_Strict):
@@ -71,6 +72,19 @@ class IngestionConfig(_Strict):
     # M12.1: the access level of a document whose page 1 has no classification line (your own PDFs usually don't).
     # None: use retrieval.default_access_level. A classification word not in retrieval.access_levels gets the highest.
     default_access_level: str | None = None
+    # M12.2: how PDF text is read. "plain": pypdf's text order (a table's columns come one after the other).
+    # "layout": each line as it looks on the page, table cells side by side (separated by " | ").
+    # "tables": layout text only on pages with table rows (table_min_rows rows of 3+ cells), plain text elsewhere,
+    # so two-column prose is not interleaved line by line.
+    pdf_text: Literal["plain", "layout", "tables"] = "plain"
+    table_min_rows: int = Field(default=2, gt=0)
+    # M12.2: change this when reading or cutting changes. A document read with another version is read again
+    # (by ./dev.ps1 ingest, and on the server at API start for the uploads). "" = the file's bytes alone decide.
+    reading_version: str = ""
+    # M12.2, chunker "sections": lines that start a section (manual headings such as "4.13.1 Clamping Force ...").
+    # A passage prefers to end before one, once it holds section_min_share of its max_tokens.
+    section_patterns: list[str] = Field(default_factory=list)
+    section_min_share: float = Field(default=0.3, gt=0, le=1)
 
 
 class RetrievalConfig(_Strict):

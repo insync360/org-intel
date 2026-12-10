@@ -127,8 +127,16 @@ def summary_chunk(doc: Document, summary: str) -> Chunk:
                  date=doc.date, version=doc.version, is_latest=doc.is_latest, access_level=doc.access_level)
 
 
-def _already_stored(path: Path, store: ChunkStore, enrichment: Enrichment | None) -> bool:
-    file_hash = file_sha256(path.read_bytes())
+def reader_for(path: Path, config: ClientConfig):  # noqa: ANN201 - an Extractor
+    """M12.2: the extractor for this file, reading the way its doc type asks (doc_types.<type>.pdf_text, else
+    ingestion.pdf_text), marked with the current reading version."""
+    mode = config.doc_types[classify(path.name, config)].pdf_text or config.ingestion.pdf_text
+    return get_extractor(path, mode, config.ingestion.reading_version, config.ingestion.table_min_rows)
+
+
+def already_stored(path: Path, config: ClientConfig, store: ChunkStore, enrichment: Enrichment | None) -> bool:
+    """Every store holds this exact file, read the current way (M12.2: config ingestion.reading_version)."""
+    file_hash = file_sha256(path.read_bytes(), config.ingestion.reading_version)
     if store.file_hash_of(path.name) != file_hash:
         return False
     return enrichment is None or enrichment.store.file_hash_of(path.name) == file_hash
@@ -159,12 +167,12 @@ def ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: E
 
 def _ingest_file(path: Path, config: ClientConfig, store: ChunkStore, embedder: Embedder,
                  enrichment: Enrichment | None, report: StageReporter) -> FileResult:
-    if _already_stored(path, store, enrichment):
+    if already_stored(path, config, store, enrichment):
         report.skip(STAGES, "already stored: same file, same content")
         return FileResult(path.name, classify(path.name, config), SKIPPED)
 
     report.start("extract")
-    raw = get_extractor(path).extract(path)
+    raw = reader_for(path, config).extract(path)
     unreadable = f"; page(s) {_page_list(raw.unreadable_pages)} could not be read and were left out" if raw.unreadable_pages else ""
     report.done("extract", f"{len(raw.pages)} pages, {sum(len(p.text) for p in raw.pages)} characters{unreadable}")
 

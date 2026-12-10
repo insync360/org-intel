@@ -40,6 +40,8 @@ class KnowledgeOps(Protocol):
 
     def doc_no_of(self, source: str) -> str | None: ...
 
+    def is_current(self, path: Path) -> bool: ...
+
     def remove(self, source: str, doc_no: str) -> str | None: ...
 
     def ingest_file(self, path: Path) -> None: ...
@@ -75,6 +77,13 @@ class IngestAppOps:
     def doc_no_of(self, source: str) -> str | None:
         return self.app_factory().store.doc_no_of(source)
 
+    def is_current(self, path: Path) -> bool:
+        """M12.2: stored in every store, and read the current way (config ingestion.reading_version)."""
+        from org_intel.ingestion.pipeline import already_stored
+
+        app = self.app_factory()
+        return already_stored(path, app.config, app.store, app.enrichment)
+
     def remove(self, source: str, doc_no: str) -> str | None:
         from org_intel.ingestion.pipeline import remove_document
 
@@ -99,10 +108,10 @@ class IngestAppOps:
         return app.facts.sources_without_links()
 
     def fill_links(self, path: Path) -> int:
-        from org_intel.ingestion.extractors import get_extractor
+        from org_intel.ingestion.pipeline import reader_for
 
         app = self.app_factory()
-        links, _ = app.enrichment.graph.extract(get_extractor(path).extract(path))
+        links, _ = app.enrichment.graph.extract(reader_for(path, app.config).extract(path))
         return app.facts.replace_links(path.name, links)
 
 
@@ -209,11 +218,12 @@ def fill_graph(ops: KnowledgeOps, settings: Settings, on_stage: StageCallback) -
 
 def unfinished_uploads(ops: KnowledgeOps, settings: Settings) -> list[Path]:
     """M12.1: files in the uploads folder that are not in the knowledge base: their reading failed, or a restart
-    (a deploy) cut it off. Removed and emptied-out files are moved out of the folder, so they never come back."""
+    (a deploy) cut it off. Removed and emptied-out files are moved out of the folder, so they never come back.
+    M12.2: also files stored from an older way of reading (ingestion.reading_version changed): they are read again."""
     if not settings.upload_dir.is_dir():
         return []
     files = sorted(p for p in settings.upload_dir.iterdir() if p.is_file() and not p.name.startswith("."))
-    return [p for p in files if ops.doc_no_of(p.name) is None]
+    return [p for p in files if not ops.is_current(p)]
 
 
 def queue_relabel(ops: KnowledgeOps, settings: Settings, runner: JobRunner) -> None:

@@ -3,6 +3,8 @@
 - by_heading: SOPs, contracts. One chunk per numbered section ("1. Purpose", "2. Procedure").
 - key_value:  specs. One chunk per data row ("Torque for tie-bolts 52 Nm"), so part facts stay precise.
 - default:    everything else. A window of lines up to max_tokens, overlapping its neighbour.
+- sections:   manuals (M12.2). Like default, but a passage prefers to end where a section starts ("4.13.1 ..."),
+              and a passage that starts mid-section names its section on its second line.
 
 Every chunk starts with a context line (title, doc number, revision), so a chunk read on its own
 still says which document it came from. That matters for look-alike codes (HX-4421 vs HX-4412).
@@ -205,6 +207,60 @@ class DefaultChunker:
         return to_chunks(doc, [_piece(doc, w) for w in windows])
 
 
+def pack_sections(lines: list[Line], is_heading: Callable[[str], bool], max_tokens: int, overlap_tokens: int,
+                  min_tokens: int) -> list[list[int]]:
+    """M12.2: windows of line positions, at most `max_tokens` each. A section heading ends the window before it once
+    the window holds `min_tokens` (small sections still share a passage), and the new window starts clean at the
+    heading. Only a window cut mid-section repeats the previous window's last lines (overlap)."""
+    windows: list[list[int]] = []
+    current: list[int] = []
+    size = 0
+    for i, line in enumerate(lines):
+        cost = estimate_tokens(line.text)
+        heading = is_heading(line.text)
+        if current and (size + cost > max_tokens or (heading and size >= min_tokens)):
+            windows.append(current)
+            current = [] if heading else _tail_positions(lines, current, overlap_tokens)
+            size = sum(estimate_tokens(lines[j].text) for j in current)
+        current.append(i)
+        size += cost
+    if current:
+        windows.append(current)
+    return windows
+
+
+def _tail_positions(lines: list[Line], window: list[int], budget: int) -> list[int]:
+    tail = _tail([lines[j] for j in window], budget)
+    return window[len(window) - len(tail):]
+
+
+class SectionChunker:
+    """Overlapping windows that prefer to break at section headings (manuals, M12.2)."""
+
+    def __init__(self, patterns: list[str], max_tokens: int, overlap_tokens: int, min_share: float) -> None:
+        self._patterns = [re.compile(p) for p in patterns]
+        self._max_tokens = max_tokens
+        self._overlap = min(overlap_tokens, max_tokens // 2)
+        self._min_tokens = int(max_tokens * min_share)
+
+    def is_heading(self, text: str) -> bool:
+        return any(p.match(text) for p in self._patterns)
+
+    def chunk(self, doc: Document) -> list[Chunk]:
+        lines = doc_lines(doc)
+        section: list[str] = []  # the heading each line belongs to ("" before the first one)
+        for line in lines:
+            section.append(line.text if self.is_heading(line.text) else (section[-1] if section else ""))
+        windows = pack_sections(lines, self.is_heading, self._max_tokens, self._overlap, self._min_tokens)
+        pieces = []
+        for w in windows:
+            first = w[0]
+            starts_at_heading = section[first] == lines[first].text and self.is_heading(lines[first].text)
+            prefix = "" if starts_at_heading or not section[first] else f"Section: {section[first]}"
+            pieces.append(_piece(doc, [lines[j] for j in w], prefix))
+        return to_chunks(doc, pieces)
+
+
 # --- factory ---------------------------------------------------------------------
 
 ChunkerFactory = Callable[[int, IngestionConfig], Chunker]
@@ -213,6 +269,8 @@ _CHUNKERS: dict[str, ChunkerFactory] = {
     "by_heading": lambda max_tokens, ing: ByHeadingChunker(ing.heading_pattern, max_tokens),
     "key_value": lambda max_tokens, ing: KeyValueChunker(ing.heading_pattern, max_tokens, ing.max_row_words),
     "default": lambda max_tokens, ing: DefaultChunker(max_tokens, ing.overlap_tokens),
+    "sections": lambda max_tokens, ing: SectionChunker(ing.section_patterns, max_tokens, ing.overlap_tokens,
+                                                      ing.section_min_share),
 }
 
 

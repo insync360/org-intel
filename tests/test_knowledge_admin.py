@@ -21,6 +21,7 @@ class FakeOps:
         self.calls: list[str] = []
         self.unlabelled: set[str] = set()
         self.unlinked: set[str] = set()
+        self.outdated: set[str] = set()  # stored, but read the old way (M12.2)
 
     def clear(self) -> None:
         self.calls.append("clear")
@@ -33,6 +34,9 @@ class FakeOps:
 
     def doc_no_of(self, source: str) -> str | None:
         return self.stored.get(source)
+
+    def is_current(self, path: Path) -> bool:
+        return path.name in self.stored and path.name not in self.outdated
 
     def remove(self, source: str, doc_no: str) -> str | None:
         self.calls.append(f"remove {source}")
@@ -192,3 +196,15 @@ def test_documents_stored_before_the_graph_step_get_their_links_at_startup(setup
     graph = [j for j in runner.list(kind="task") if j["file"] == knowledge.GRAPH_NAME]
     assert graph and graph[0]["result"] == {"documents": 2, "links": 14, "missing": ["GONE.pdf"]}
     assert ops.unlinked == {"GONE.pdf"}
+
+
+def test_uploads_read_the_old_way_are_read_again_at_startup(setup) -> None:
+    """M12.2: a new ingestion.reading_version (layout tables, section passages) reaches the server's uploads."""
+    ops, settings, runner = setup
+    (settings.upload_dir / "UP-1.pdf").write_bytes(b"%PDF-1.4 stored before")
+    ops.outdated.add("UP-1.pdf")
+    knowledge.queue_relabel(ops, settings, runner)
+    runner.wait()
+    runner.wait()
+    assert [j["file"] for j in runner.list(kind="upload")] == ["UP-1.pdf"]
+    assert runner.list(kind="task")[0]["result"]["requeued"] == ["UP-1.pdf"]

@@ -50,7 +50,7 @@ doc_types:
         has_warranty_clause: { type: bool, description: "true if the contract has a warranty clause, false if not" }
         warranty_months:     { type: int,  description: "warranty period in months; null if no warranty clause" }
         payment_days:        { type: int,  description: "payment due this many days after invoice" }
-  default:   { chunker: default, max_tokens: 800 }
+  default:   { chunker: sections, max_tokens: 800, pdf_text: tables }   # M12.2: manuals and your own PDFs (was chunker default, plain)
 
 metadata: [department, doc_type, date, version, is_latest, access_level]
 
@@ -71,6 +71,16 @@ ingestion:
     - '^Page \d+$'
     - '^Characteristic Requirement$'
   heading_pattern: '^\d+\.\s+\S'      # "1. Purpose", "2. Procedure" start a new section
+  # M12.2: how PDFs are read and manuals are cut (docs/explain/M12.md item 12)
+  pdf_text: plain                     # "layout": table cells side by side on one line; "tables": layout only on
+                                      # pages with table rows, plain elsewhere. A doc type can override it
+  table_min_rows: 2                   # "tables": a page needs this many rows of 3+ cells to be read as layout
+  reading_version: "4"                # change it when reading or cutting changes: every document is read again
+  section_patterns:                   # chunker "sections": lines that start a section in a manual
+    - '^\d+(\.\d+){1,3}\.?\s+[A-Z][^.|]{2,70}$'          # 4.13.1 Clamping Force Adjustment Procedure
+    - '^[GM]\d{2,3}(\.\d)?\s+[A-Z][a-z][^|]{3,70}$'       # G105 Servo Bar Command, M96 Jump If No Signal
+    - '^(?=.*[A-Z]{4})[A-Z][A-Z &/()-]{5,60}$'              # WIPS ALARM REFERENCE, BATTERY REPLACEMENT
+  section_min_share: 0.3              # a passage ends before a heading once it holds 30% of its max_tokens
   default_max_tokens: 800             # when a doc type sets no max_tokens
   overlap_tokens: 80                  # default chunker: tokens shared by neighbouring chunks
   max_row_words: 10                   # key_value chunker: a section whose lines are all this short is a table

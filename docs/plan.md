@@ -121,6 +121,16 @@ User stories: `docs/user-stories.md`. Approved plan: `docs/M12-plan.md`. Explain
 - [x] A time estimate per document and for the whole queue, learned from real uploads
 - [x] Documents without a classification line get a default access level (before: invisible); repaired at startup
 
+## M12.2 — Manuals: tables kept whole, passages cut at sections (the weakness report, steps 4–5)
+An outside report scored the Haas manuals at 3.76/5. M12.1 fixed most of it (the answer step saw half of each passage).
+This one fixes how the manuals are read and cut. Measured on `eval/golden-manuals.yaml`.
+- [x] Tables read with their layout: pypdf's layout mode, each row on one line with its cells marked " | " (`ingestion.pdf_text`)
+- [x] Manuals cut at their section headings ("4.13.1 …", "G105 …", "WIPS ALARM REFERENCE"); a passage cut mid-section names its section (`chunker: sections`, `ingestion.section_patterns`)
+- [x] A reading version (`ingestion.reading_version`): when reading or cutting changes, every document is read again, on the laptop by `./dev.ps1 ingest` and on the server at API start
+- [x] Eval before/after on both sets, no regressions
+- [x] Deploy (the server re-reads its uploads by itself after the restart)
+- Done when: the "Indr dn" table question (M11) is answered and no question of either set gets worse
+
 ## M13 — NeMo Retriever extraction (charts, tables, layout, scans)
 A new extractor class next to `PdfExtractor`, picked in config. No other layer changes.
 - [ ] `NemoRetrieverExtractor` using NeMo Retriever in remote mode (hosted NVIDIA endpoints, no local GPU); endpoints and options in config, key from `.env`

@@ -154,3 +154,19 @@ def test_cache_key_ignores_dict_order() -> None:
 def test_blank_api_key_gives_clear_error(settings: NvidiaSettings) -> None:
     with pytest.raises(ValueError, match="NVIDIA_API_KEY is empty"):
         NvidiaSettings(**{**settings.model_dump(), "nvidia_api_key": "  "}, _env_file=None)
+
+
+def test_a_timed_out_call_is_retried_then_succeeds(tmp_path) -> None:
+    """M12.2: a long prompt can time out once; that must not stop an ingest or an eval run."""
+    calls = []
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"ok": True})
+
+    poster = CachedPoster(httpx.Client(transport=httpx.MockTransport(flaky)), DiskCache(tmp_path), 2, 0.0,
+                          sleep=lambda s: None)
+    assert poster.post("https://x/y", {"a": 1}) == {"ok": True}
+    assert len(calls) == 2 and poster.retries == 1
